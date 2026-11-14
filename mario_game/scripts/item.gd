@@ -3,7 +3,7 @@ extends Node2D
 ## Something that sits on the level grid and reacts when the panda touches it.
 ## The level keeps these in a cell lookup, so they need no per-frame processing.
 
-enum Kind { STAR, GEM, HEART, SPRING, SPIKES, CHECKPOINT, GOAL, SIGN }
+enum Kind { STAR, GEM, HEART, SPRING, SPIKES, CHECKPOINT, GOAL, SIGN, POWER, CHEST }
 
 var kind: Kind
 ## World-space rectangle that triggers the item.

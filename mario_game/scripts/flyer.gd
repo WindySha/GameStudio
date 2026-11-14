@@ -19,10 +19,10 @@ func setup_flyer(p_level: Level, theme: String, is_vertical: bool) -> void:
 	height = 40.0
 	travel = 104.0 if vertical else 150.0
 	period = 3.6 if vertical else 4.6
-	var is_bat := theme == "night"
+	var is_bat := theme in ["night", "cave", "swamp", "castle", "space"]
 	for side: int in [-1, 1]:
 		var wing := Sprite2D.new()
-		wing.texture = Fx.tex("enemies/wing_%s.svg" % theme)
+		wing.texture = Fx.themed("enemies/wing_%s.svg", theme)
 		wing.scale = Vector2(0.5, 0.5)
 		if is_bat:
 			wing.position = Vector2(side * 16, -2)
@@ -32,7 +32,9 @@ func setup_flyer(p_level: Level, theme: String, is_vertical: bool) -> void:
 			wing.rotation = side * 0.35
 		add_child(wing)
 		_wings.append(wing)
-	sprite = Fx.sprite("enemies/flyer_%s.svg" % theme)
+	sprite = Sprite2D.new()
+	sprite.texture = Fx.themed("enemies/flyer_%s.svg", theme)
+	sprite.scale = _base_scale
 	add_child(sprite)
 	_t = randf() * period
 

@@ -2,7 +2,9 @@ class_name Bot
 extends Node
 ## Auto-play bot used to smoke-test the levels (developer tool, never active in
 ## normal play). It runs to the right and reacts to what is in front of it:
-## jumps pits, walls, spikes and creatures, waits for moving platforms.
+## jumps pits, walls, spikes and creatures, waits for moving platforms, swims
+## through water by following a flood-fill towards the goal, throws rice balls
+## when it can, and keeps bouncing on bosses.
 ##
 ##   godot --headless --fixed-fps 60 --path . -- --autoplay [--from=N] [--to=N] --no-save
 ##
@@ -16,7 +18,11 @@ static var results: Array = []
 
 var level: Level
 var _p: Player
-var _input := {"x": 0.0, "jump": false, "hold": false}
+var _input := {"x": 0.0, "jump": false, "hold": false, "fire": false, "down": false}
+## Swimming: steps to the goal for every cell that can be swum through.
+var _flow := {}
+var _stroke := 0.0
+var _fire_wait := 0.0
 var _time := 0.0
 var _best_x := 0.0
 var _stuck := 0.0
@@ -35,6 +41,8 @@ func _ready() -> void:
 	process_physics_priority = -50          # decide before the player moves
 	_p = level.player
 	_p.bot_input = _input
+	if level.liquid == "water":
+		_build_flow()
 	_p.hearts_changed.connect(func(h: int) -> void:
 		if h < _last_hearts:
 			_hurts += 1
@@ -45,7 +53,34 @@ func _ready() -> void:
 
 func _floorish(x: int, y: int) -> bool:
 	var c := level.cell(x, y)
-	return c == "#" or c == "=" or c == "~"
+	return c == "#" or c == "=" or c == "~" or c == "B"
+
+
+## Breadth-first distances from the goal over every cell that is not solid, so
+## that in water "go to the neighbour with the smaller number" finds the way.
+func _build_flow() -> void:
+	if level.goal == null:
+		return
+	var start := Vector2i(int(level.goal.global_position.x / T), int((level.goal.global_position.y - 8.0) / T))
+	var todo: Array[Vector2i] = [start]
+	_flow[start] = 0
+	var at := 0
+	while at < todo.size():
+		var c := todo[at]
+		at += 1
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n := c + d
+			if n.x < 0 or n.y < 1 or n.x >= level.cols or n.y >= level.rows or _flow.has(n):
+				continue
+			if level.is_solid(n.x, n.y) or level.cell(n.x, n.y) == "^":
+				continue
+			# Only swim where there is water (or walk along the route above it).
+			if not level.in_water(Vector2(n.x * T + 32.0, n.y * T + 32.0)) and not _floorish(n.x, n.y + 1) \
+					and not level.in_water(Vector2(n.x * T + 32.0, (n.y + 1) * T + 32.0)):
+				if not (d.y == 0 or d.y == 1):
+					continue
+			_flow[n] = int(_flow[c]) + 1
+			todo.append(n)
 
 
 ## Is there anything to land on in this column, below row y?
@@ -101,8 +136,10 @@ func _physics_process(delta: float) -> void:
 				int((_p.global_position.y - 2.0) / T), _p.is_on_floor(), _p.velocity.x, _p.velocity.y,
 				_p.hearts, level.state, _stuck])
 	_input.x = 0.0
+	_input.down = false
 	if level.state != "play":
 		return
+	_shoot_at_things(delta)
 	var px := _p.global_position.x
 	var py := _p.global_position.y
 	var cx := int(floor(px / T))
@@ -113,7 +150,7 @@ func _physics_process(delta: float) -> void:
 		_stuck = 0.0
 	else:
 		_stuck += delta
-	if _stuck > 9.0:
+	if _stuck > 9.0 and not _p.swimming:
 		_stuck = 0.0
 		_panic = 1.5
 		_panics += 1
@@ -126,7 +163,11 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var boss := _boss()
-	if boss:
+	if _p.riding > 0.0:
+		_fly(cx, cy)
+	elif _p.swimming:
+		_swim(cx, int(floor((py - 31.0) / T)), px, py, delta)
+	elif boss:
 		_fight(boss, px, py)
 	elif _p.is_on_floor():
 		_on_ground(cx, cy, px, py)
@@ -233,6 +274,10 @@ func _ride(m: Mover, cy: int, px: float) -> void:
 
 func _in_air(cx: int, cy: int, px: float, py: float) -> void:
 	_input.x = 1.0
+	# Stuck against a wall that one jump did not clear: use the second jump at the top.
+	if _p.is_on_wall() and _p.velocity.y > -80.0 and _p.air_jumps > 0 and level.is_solid(cx + 1, cy):
+		_jump(0.6)
+		return
 	var below := _ground_below(cx, cy) or _mover_below(px, py)
 	var ahead := _ground_below(cx + 1, cy) or _ground_below(cx + 2, cy)
 	if _p.velocity.y > 140.0 and _p.air_jumps > 0 and not below and not ahead:
@@ -244,6 +289,76 @@ func _in_air(cx: int, cy: int, px: float, py: float) -> void:
 		_input.hold = true
 
 
+## In water: follow the flood-fill numbers downhill, one stroke at a time.
+func _swim(cx: int, cy: int, px: float, py: float, delta: float) -> void:
+	_stroke -= delta
+	var here := Vector2i(cx, cy)
+	var best := here
+	var best_d: int = _flow.get(here, 1 << 30)
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0)]:
+		var n := here + d
+		if _flow.has(n) and int(_flow[n]) < best_d:
+			best_d = int(_flow[n])
+			best = n
+	var want := Vector2(best.x * T + 32.0, best.y * T + 32.0)
+	var centre := Vector2(px, py - 31.0)
+	if best == here:
+		want = Vector2(px + 64.0, centre.y)
+	# Keep to the middle of the cell when squeezing through a gap.
+	_input.x = signf(want.x - centre.x) if absf(want.x - centre.x) > 8.0 else 0.0
+	var out_of_water := not level.in_water(want)
+	if want.y < centre.y - 6.0 or (best.y == here.y and centre.y > here.y * T + 40.0) or out_of_water:
+		if _stroke <= 0.0 and _p.velocity.y > -120.0:
+			_jump(0.3)
+			_stroke = 0.16
+	# Something nasty right ahead: go over it.
+	for e in level.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var r := e.get_rect()
+		if r.position.x - px < 110.0 and r.end.x > px - 20.0 and absf(r.get_center().y - centre.y) < 70.0:
+			if r.get_center().y >= centre.y - 10.0 and not level.is_solid(cx, cy - 1) and _stroke <= 0.0:
+				_jump(0.3)
+				_stroke = 0.16
+
+
+## In a cloud: keep going right, a few tiles above whatever is below.
+func _fly(cx: int, cy: int) -> void:
+	_input.x = 1.0
+	var blocked := false
+	for dx in range(0, 4):
+		for dy in range(-1, 3):
+			if level.is_solid(cx + dx, cy + dy):
+				blocked = true
+	var low := false
+	for dy in range(1, 4):
+		if _floorish(cx, cy + dy) or _floorish(cx + 1, cy + dy):
+			low = true
+	_input.hold = blocked or low or cy > level.rows - 5
+	_hold = 0.1 if _input.hold else 0.0
+	if level.goal and absf(level.goal.global_position.x - _p.global_position.x) < 200.0:
+		_input.hold = false
+		_hold = 0.0
+		_input.down = true
+
+
+## Throws rice balls at whatever is in front, when the panda is able to.
+func _shoot_at_things(delta: float) -> void:
+	_fire_wait -= delta
+	if _fire_wait > 0.0 or not _p.can_shoot():
+		return
+	var pc := _p.center()
+	for e in level.enemies:
+		if not is_instance_valid(e) or e.dead or e is Ember:
+			continue
+		var c := e.center()
+		var ahead := (c.x - pc.x) * _p.facing
+		if ahead > 30.0 and ahead < 420.0 and absf(c.y - pc.y) < (260.0 if e is Boss else 70.0):
+			_input.fire = true
+			_fire_wait = 0.35
+			return
+
+
 func _boss() -> Boss:
 	for e in level.enemies:
 		if is_instance_valid(e) and e is Boss and not e.dead and absf(e.global_position.x - _p.global_position.x) < 900.0:
@@ -251,14 +366,26 @@ func _boss() -> Boss:
 	return null
 
 
-func _fight(boss: Boss, px: float, _py: float) -> void:
+func _fight(boss: Boss, px: float, py: float) -> void:
 	var dx := boss.global_position.x - px
 	_input.x = signf(dx)
+	if boss.is_flying() and boss.global_position.y < py - 200.0:
+		# Out of reach: keep moving so the goo it drops misses, and wait for it to land.
+		_input.x = 1.0 if fmod(_time, 2.4) < 1.2 else -1.0
+		return
+	# Shock waves and goo balls coming along the floor: hop over them.
+	for node in level.fx_layer.get_children():
+		if node is Shot and absf(node.position.x - px) < 110.0 and node.position.y > py - 90.0 and _p.is_on_floor():
+			_jump(0.5)
+			return
 	if _p.is_on_floor():
-		if absf(dx) < 190.0:
+		if absf(dx) < 190.0 + boss.half_width * 0.5:
 			_jump(0.6)
 	elif absf(dx) < 30.0:
 		_input.x = 0.0
+	elif _p.velocity.y > 100.0 and _p.air_jumps > 0 and absf(dx) < boss.half_width + 60.0 \
+			and py > boss.global_position.y - boss.height:
+		_jump(0.5)                                   # about to land beside it: jump again to get on top
 
 
 func _finish(won: bool) -> void:
@@ -270,8 +397,8 @@ func _finish(won: bool) -> void:
 		"" if won else "  stopped at column %d" % int(_best_x / T)]
 	print(line)
 	results.append(won)
-	var last := int(Game.debug.get("to", str(Game.level_count()))) - 1
-	if Game.current_level >= mini(last, Game.level_count() - 1):
+	var last := int(Game.debug.get("to", str(Game.all_count()))) - 1
+	if Game.current_level >= mini(last, Game.all_count() - 1):
 		var ok := results.count(true)
 		print("BOT SUMMARY: %d of %d levels completed" % [ok, results.size()])
 		get_tree().quit(0 if ok == results.size() else 1)

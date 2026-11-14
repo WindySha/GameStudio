@@ -5,8 +5,15 @@ extends Node
 const TILE := 64
 const SAVE_PATH := "user://save.json"
 const LEVELS_PER_WORLD := 5
-const WORLD_NAMES: Array[String] = ["青青草原", "阳光沙漠", "冰雪王国", "萤火森林", "糖果云端"]
-const WORLD_THEMES: Array[String] = ["meadow", "desert", "snow", "night", "candy"]
+## Gems needed in a world (out of 15) to open its bonus stage.
+const BONUS_GEMS := 8
+## Power-ups that can be kept for later: index = Player.Power - 1.
+const ITEM_KINDS: Array[String] = ["big", "shoot", "glide"]
+const ITEM_NAMES: Array[String] = ["大力菇", "弹弹菇", "滑翔叶"]
+const ITEM_ICONS: Array[String] = ["items/mushroom_big.svg", "items/mushroom_shoot.svg", "items/leaf.svg"]
+const ITEM_MAX := 9
+## Where the five worlds of version 1.0 sit among the twenty worlds of version 2.
+const V1_WORLDS: Array[int] = [0, 2, 4, 6, 10]
 
 const SCENE_MENU := "res://scenes/main_menu.tscn"
 const SCENE_SELECT := "res://scenes/level_select.tscn"
@@ -27,9 +34,14 @@ void fragment() {
 
 var current_level := 0
 var select_world := 0
-var save := {"unlocked": 1, "levels": {}, "music": true, "sfx": true}
+var save := {"version": 2, "unlocked": 1, "levels": {}, "music": true, "sfx": true,
+		"items": {"big": 0, "shoot": 0, "glide": 0}}
+## The power-up the panda carries from one level into the next (not saved).
+var carry_power := 0
 ## Developer switches parsed from the command line (after `--`); empty in normal play.
 var debug := {}
+
+signal items_changed
 
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
@@ -54,24 +66,53 @@ func _ready() -> void:
 
 # ------------------------------------------------------------------ levels --
 
+## Story levels: 5 per world. The bonus stages come after them in LevelData.LEVELS.
 func level_count() -> int:
+	return world_count() * LEVELS_PER_WORLD
+
+
+func all_count() -> int:
 	return LevelData.LEVELS.size()
 
 
 func world_count() -> int:
-	return int(ceil(level_count() / float(LEVELS_PER_WORLD)))
+	return LevelData.WORLDS.size()
+
+
+func is_bonus(level: int) -> bool:
+	return level >= level_count()
+
+
+func bonus_level(world: int) -> int:
+	return level_count() + world
 
 
 func world_of(level: int) -> int:
-	return clampi(level / LEVELS_PER_WORLD, 0, WORLD_NAMES.size() - 1)
+	if is_bonus(level):
+		return clampi(level - level_count(), 0, world_count() - 1)
+	return clampi(level / LEVELS_PER_WORLD, 0, world_count() - 1)
+
+
+func world_name(world: int) -> String:
+	return str(LevelData.WORLDS[world].name)
+
+
+func world_theme(world: int) -> String:
+	return str(LevelData.WORLDS[world].theme)
 
 
 func level_label(level: int) -> String:
+	if is_bonus(level):
+		return "%d-★" % (world_of(level) + 1)
 	return "%d-%d" % [world_of(level) + 1, level % LEVELS_PER_WORLD + 1]
 
 
 func is_unlocked(level: int) -> bool:
-	return level < int(save.unlocked) or debug.has("unlock-all")
+	if debug.has("unlock-all"):
+		return true
+	if is_bonus(level):
+		return world_gems(world_of(level)) >= BONUS_GEMS
+	return level < int(save.unlocked)
 
 
 func is_completed(level: int) -> bool:
@@ -86,6 +127,13 @@ func gems_mask(level: int) -> int:
 func gem_count(level: int) -> int:
 	var m := gems_mask(level)
 	return (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1)
+
+
+func world_gems(world: int) -> int:
+	var n := 0
+	for i in LEVELS_PER_WORLD:
+		n += gem_count(world * LEVELS_PER_WORLD + i)
+	return n
 
 
 func total_gems() -> int:
@@ -107,14 +155,38 @@ func complete_level(level: int, gems: int, stars: int) -> void:
 	rec.gems = int(rec.gems) | gems
 	rec.stars = maxi(int(rec.stars), stars)
 	save.levels[key] = rec
-	save.unlocked = clampi(maxi(int(save.unlocked), level + 2), 1, level_count())
+	if not is_bonus(level):
+		save.unlocked = clampi(maxi(int(save.unlocked), level + 2), 1, level_count())
 	write_save()
 
 
 func reset_progress() -> void:
 	save.unlocked = 1
 	save.levels = {}
+	save.items = {"big": 0, "shoot": 0, "glide": 0}
+	carry_power = 0
 	write_save()
+
+
+# ------------------------------------------------------------------- items --
+
+## `kind` is a Player.Power value (1 = big, 2 = shoot, 3 = glide).
+func item_count(kind: int) -> int:
+	return int(save.items.get(ITEM_KINDS[kind - 1], 0))
+
+
+func add_item(kind: int, amount := 1) -> void:
+	var key := ITEM_KINDS[kind - 1]
+	save.items[key] = clampi(item_count(kind) + amount, 0, ITEM_MAX)
+	items_changed.emit()
+	write_save()
+
+
+func take_item(kind: int) -> bool:
+	if item_count(kind) <= 0:
+		return false
+	add_item(kind, -1)
+	return true
 
 
 # -------------------------------------------------------------------- save --
@@ -126,11 +198,36 @@ func _load_save() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	for key: String in save.keys():
+		if key == "version":
+			continue
 		if parsed.has(key) and typeof(parsed[key]) == typeof(save[key]):
 			save[key] = parsed[key]
 		elif key == "unlocked" and parsed.has(key):
 			save[key] = int(parsed[key])
+	if not parsed.has("version"):
+		_migrate_v1()
+	for kind: String in ITEM_KINDS:
+		save.items[kind] = clampi(int(save.items.get(kind, 0)), 0, ITEM_MAX)
 	save.unlocked = clampi(int(save.unlocked), 1, maxi(1, level_count()))
+
+
+## Version 1.0 had 5 worlds; they are now worlds 1, 3, 5, 7 and 11. Progress moves with them.
+func _migrate_v1() -> void:
+	var moved := {}
+	for key: String in save.levels:
+		var old := int(key)
+		if old >= 0 and old < V1_WORLDS.size() * LEVELS_PER_WORLD:
+			moved[str(_from_v1(old))] = save.levels[key]
+	save.levels = moved
+	var last := clampi(int(save.unlocked) - 1, 0, V1_WORLDS.size() * LEVELS_PER_WORLD - 1)
+	save.unlocked = _from_v1(last) + 1
+	if save.levels.has(str(_from_v1(last))):
+		save.unlocked += 1
+	write_save()
+
+
+func _from_v1(old: int) -> int:
+	return V1_WORLDS[old / LEVELS_PER_WORLD] * LEVELS_PER_WORLD + old % LEVELS_PER_WORLD
 
 
 func write_save() -> void:
@@ -161,6 +258,11 @@ func _setup_input() -> void:
 	_add_action("move_left", [KEY_LEFT, KEY_A], [JOY_BUTTON_DPAD_LEFT], JOY_AXIS_LEFT_X, -1.0)
 	_add_action("move_right", [KEY_RIGHT, KEY_D], [JOY_BUTTON_DPAD_RIGHT], JOY_AXIS_LEFT_X, 1.0)
 	_add_action("jump", [KEY_SPACE, KEY_UP, KEY_W, KEY_Z, KEY_J, KEY_K], [JOY_BUTTON_A, JOY_BUTTON_B])
+	_add_action("move_down", [KEY_DOWN, KEY_S], [JOY_BUTTON_DPAD_DOWN], JOY_AXIS_LEFT_Y, 1.0)
+	_add_action("fire", [KEY_X, KEY_F, KEY_L, KEY_SHIFT], [JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_RIGHT_SHOULDER])
+	_add_action("item1", [KEY_1], [])
+	_add_action("item2", [KEY_2], [])
+	_add_action("item3", [KEY_3], [])
 	_add_action("pause", [KEY_ESCAPE, KEY_P], [JOY_BUTTON_START])
 
 
@@ -302,13 +404,15 @@ func goto_select(world := -1) -> void:
 
 
 func start_level(level: int) -> void:
-	current_level = clampi(level, 0, level_count() - 1)
+	current_level = clampi(level, 0, all_count() - 1)
 	select_world = world_of(current_level)
 	goto_scene(SCENE_LEVEL)
 
 
 func next_level() -> void:
-	if current_level + 1 >= level_count():
+	if is_bonus(current_level):
+		goto_select(world_of(current_level))
+	elif current_level + 1 >= level_count():
 		goto_scene(SCENE_ENDING)
 	else:
 		start_level(current_level + 1)
@@ -318,8 +422,9 @@ func next_level() -> void:
 
 ## Developer shortcuts: `-- --level=3`, `-- --scene=select|ending`, `-- --shot=out.png [--frames=60]`.
 func _debug_start() -> void:
-	if debug.has("level") or debug.has("autoplay"):
-		current_level = clampi(int(debug.get("level", debug.get("from", "1"))) - 1, 0, level_count() - 1)
+	if debug.has("level") or debug.has("autoplay") or debug.has("selftest"):
+		current_level = clampi(int(debug.get("level", debug.get("from", "1"))) - 1, 0, all_count() - 1)
+		carry_power = int(debug.get("power", "0"))
 		get_tree().change_scene_to_file(SCENE_LEVEL)
 	elif debug.get("scene", "") == "select":
 		select_world = int(debug.get("world", "1")) - 1

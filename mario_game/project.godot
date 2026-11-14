@@ -12,7 +12,7 @@ config_version=5
 
 config/name="熊猫汤圆大冒险"
 config/description="一款适合小朋友的原创横版闯关游戏：帮助小熊猫汤圆找回散落的星星。"
-config/version="1.0.0"
+config/version="2.0.0"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/quit_on_go_back=false

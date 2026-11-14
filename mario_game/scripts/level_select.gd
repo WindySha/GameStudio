@@ -1,5 +1,6 @@
 extends Node2D
-## Level list: one page per world, five levels on each.
+## Level list: one page per world - its five levels (the fifth is the boss) and
+## the bonus stage, which opens once enough of the world's gems are found.
 
 const WORLD_COLORS: Array[Color] = [UI.GREEN, UI.ORANGE, UI.BLUE, UI.PURPLE, UI.PINK]
 
@@ -62,7 +63,7 @@ func _ready() -> void:
 	_prev.pressed.connect(func() -> void: _show_world(_world - 1))
 	middle.add_child(_prev)
 	_row = HBoxContainer.new()
-	_row.add_theme_constant_override("separation", 18)
+	_row.add_theme_constant_override("separation", 12)
 	middle.add_child(_row)
 	_next = UI.icon_button("right", UI.BLUE, 84)
 	_next.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -71,7 +72,7 @@ func _ready() -> void:
 
 	_dots = HBoxContainer.new()
 	_dots.alignment = BoxContainer.ALIGNMENT_CENTER
-	_dots.add_theme_constant_override("separation", 14)
+	_dots.add_theme_constant_override("separation", 9)
 	column.add_child(_dots)
 
 	get_viewport().size_changed.connect(_layout)
@@ -90,10 +91,10 @@ func _show_world(world: int) -> void:
 		_stage.queue_free()
 	_background = Background.new()
 	_scene.add_child(_background)
-	_background.setup(Game.WORLD_THEMES[_world], 720.0, 40.0)
+	_background.setup(Game.world_theme(_world), 720.0, 40.0)
 	_stage = Diorama.new()
 	_scene.add_child(_stage)
-	_stage.setup(Game.WORLD_THEMES[_world], 77 + _world)
+	_stage.setup(Game.world_theme(_world), 77 + _world)
 	if _panda == null:
 		_panda = PandaRig.new()
 		_panda.scale = Vector2(1.5, 1.5)
@@ -102,7 +103,7 @@ func _show_world(world: int) -> void:
 	_scene.move_child(_panda, -1)
 	_layout()
 
-	_world_title.text = "世界 %d · %s" % [_world + 1, Game.WORLD_NAMES[_world]]
+	_world_title.text = "世界 %d · %s" % [_world + 1, Game.world_name(_world)]
 	_prev.disabled = _world == 0
 	_prev.modulate.a = 0.35 if _prev.disabled else 1.0
 	_next.disabled = _world >= Game.world_count() - 1
@@ -119,6 +120,7 @@ func _show_world(world: int) -> void:
 		_row.add_child(button)
 		if Game.is_unlocked(level):
 			focus = button
+	_row.add_child(_bonus_button())
 	if focus:
 		focus.grab_focus()
 	elif not _prev.disabled:
@@ -128,7 +130,7 @@ func _show_world(world: int) -> void:
 		child.queue_free()
 	for i in Game.world_count():
 		var dot := Panel.new()
-		dot.custom_minimum_size = Vector2(22, 22)
+		dot.custom_minimum_size = Vector2(18, 18)
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color("#FFD93D") if i == _world else Color(1, 1, 1, 0.45)
 		style.set_corner_radius_all(11)
@@ -141,7 +143,7 @@ func _show_world(world: int) -> void:
 func _level_button(level: int) -> Button:
 	var unlocked := Game.is_unlocked(level)
 	var color := WORLD_COLORS[_world % WORLD_COLORS.size()] if unlocked else UI.GRAY
-	var button := UI.button("", color, "", 30, Vector2(178, 214))
+	var button := UI.button("", color, "", 30, Vector2(152, 214))
 	button.disabled = not unlocked
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -151,11 +153,12 @@ func _level_button(level: int) -> Button:
 	box.add_theme_constant_override("separation", 4)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(box)
-	var number := UI.label(Game.level_label(level), 58, Color.WHITE, 12, color.darkened(0.45))
+	var boss := level % Game.LEVELS_PER_WORLD == Game.LEVELS_PER_WORLD - 1
+	var number := UI.label(Game.level_label(level), 48, Color("#FFE56B") if boss else Color.WHITE, 12, color.darkened(0.45))
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(number)
 	if unlocked:
-		var level_name := UI.label(str(LevelData.LEVELS[level].name), 23, Color.WHITE, 6, color.darkened(0.45))
+		var level_name := UI.label(str(LevelData.LEVELS[level].name), 22, Color.WHITE, 6, color.darkened(0.45))
 		level_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(level_name)
 		var gem_row := HBoxContainer.new()
@@ -165,12 +168,47 @@ func _level_button(level: int) -> Button:
 		box.add_child(gem_row)
 		var mask := Game.gems_mask(level)
 		for g in 3:
-			gem_row.add_child(UI.texture_rect("items/gem_%d.svg" % g if mask & (1 << g) else "items/gem_empty.svg", 42))
+			gem_row.add_child(UI.texture_rect("items/gem_%d.svg" % g if mask & (1 << g) else "items/gem_empty.svg", 38))
 		button.pressed.connect(func() -> void: Game.start_level(level))
 	else:
 		var lock := UI.texture_rect("ui/icon_lock.svg", 64)
 		lock.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(lock)
+	return button
+
+
+## The sixth button: the world's bonus stage.
+func _bonus_button() -> Button:
+	var level := Game.bonus_level(_world)
+	var unlocked := Game.is_unlocked(level)
+	var color := Color("#F2B526") if unlocked else UI.GRAY
+	var button := UI.button("", color, "", 30, Vector2(152, 214))
+	button.disabled = not unlocked
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_top = 12
+	box.offset_bottom = -22
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	var icon := UI.texture_rect("ui/icon_bonus.svg" if unlocked else "ui/icon_lock.svg", 64)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(icon)
+	var title := UI.label("奖励关", 30, Color.WHITE, 8, color.darkened(0.45))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var need := HBoxContainer.new()
+	need.alignment = BoxContainer.ALIGNMENT_CENTER
+	need.add_theme_constant_override("separation", 2)
+	need.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(need)
+	if unlocked:
+		need.add_child(UI.label("已通过" if Game.is_completed(level) else "来拿道具！", 22, Color.WHITE, 6, color.darkened(0.45)))
+		button.pressed.connect(func() -> void: Game.start_level(level))
+	else:
+		need.add_child(UI.texture_rect("items/gem_1.svg", 34))
+		need.add_child(UI.label("%d/%d" % [Game.world_gems(_world), Game.BONUS_GEMS], 26, Color.WHITE, 6, color.darkened(0.45)))
 	return button
 
 

@@ -6,18 +6,22 @@ extends Node2D
 ## Map legend:
 ##   #  ground              =  thin platform (jump up through it)
 ##   ~  crumbling block     ^  spikes            S  bouncy mushroom
+##   B  brick (a grown panda smashes it from below; hides a star)
 ##   o  star                G  big gem (3 per level)   H  heart
+##   M  grow mushroom       F  throw mushroom    L  glide leaf
 ##   P  start               C  checkpoint flag   E  balloon (goal)
+##   T  treasure chest (bonus stages)
 ##   s  slime               x  spiky (don't stomp)
 ##   b  flyer (sideways)    v  flyer (up/down)   K  boss
+##   c  cloud rider         n  empty cloud to ride
+##   f  fish                j  jellyfish         u  lava ember
 ##   1-9  hint signs (texts in "signs")
+## A level may also have a "liquid": water (swim in it) or lava (don't touch),
+## filling every empty cell below "liquid_y".
 
 const T := 64
 const AWAKE_RANGE := 1150.0
-const DUST := {
-	"meadow": Color(0.93, 0.88, 0.75, 0.75), "desert": Color(1.0, 0.9, 0.66, 0.8),
-	"snow": Color(1, 1, 1, 0.9), "night": Color(0.8, 0.76, 1.0, 0.65), "candy": Color(1.0, 0.86, 0.93, 0.85),
-}
+const POWER_OF := {"M": Player.Power.BIG, "F": Player.Power.SHOOT, "L": Player.Power.GLIDE}
 
 var data: Dictionary
 var theme_name := "meadow"
@@ -40,6 +44,18 @@ var gems := 0
 var movers: Array[Mover] = []
 var enemies: Array[Enemy] = []
 var goal: Goal
+## "", "water" or "lava", and the height of its surface.
+var liquid := ""
+var liquid_y := 0.0
+## Sea caves have rock overhead: there is no surface to leap out of.
+var has_ceiling := false
+var is_bonus := false
+## Rice balls currently in flight.
+var bullets := 0
+var bricks := {}
+## What the treasure chest of a bonus stage gave (a Player.Power and how many).
+var reward_kind := 0
+var reward_amount := 0
 
 var _map: Array[String] = []
 var _cells := {}
@@ -58,13 +74,21 @@ var _combo := 0
 var _combo_timer := 0.0
 var _pause_menu: PauseMenu
 var _boss_alive := false
+var _boss: Boss
+var _boss_shown := false
+var _powers: Array[Item] = []
+var _touch: TouchControls
 
 
 func _ready() -> void:
 	process_physics_priority = 100       # run after the player and enemies have moved
 	data = LevelData.LEVELS[Game.current_level]
 	theme_name = data.theme
-	dust_color = DUST.get(theme_name, dust_color)
+	dust_color = Background.setting(theme_name, "dust", dust_color)
+	liquid = str(data.get("liquid", ""))
+	liquid_y = float(data.get("liquid_y", 0))
+	has_ceiling = bool(data.get("ceiling", false))
+	is_bonus = bool(data.get("bonus", false))
 	for row: String in data.map:
 		cols = maxi(cols, row.length())
 	for row: String in data.map:
@@ -93,6 +117,10 @@ func _ready() -> void:
 	player.teleport(_spawn)
 	player.hearts_changed.connect(_on_hearts_changed)
 	player.died.connect(_die)
+	if liquid != "":
+		var pool := Liquid.new()
+		_world.add_child(pool)
+		pool.setup(self)
 	_checkpoint = _spawn
 	_safe = _spawn
 
@@ -100,6 +128,8 @@ func _ready() -> void:
 	camera.limit_left = 0
 	camera.limit_right = int(width_px)
 	camera.limit_bottom = int(height_px)
+	if has_ceiling:
+		camera.limit_top = 0
 	add_child(camera)
 	camera.make_current()
 	_update_camera(0.0, true)
@@ -110,12 +140,23 @@ func _ready() -> void:
 	hud.set_hearts(player.hearts)
 	hud.set_stars(0, stars_total)
 	hud.set_gems(0, Game.gems_mask(Game.current_level))
-	hud.show_banner("%s  %s" % [Game.level_label(Game.current_level), data.name])
-	add_child(TouchControls.new())
+	hud.item_pressed.connect(func(kind: int) -> void:
+		if state == "play":
+			player.use_item(kind))
+	if is_bonus:
+		hud.hide_gems()
+		hud.show_banner("%s · 奖励关" % Game.world_name(Game.world_of(Game.current_level)))
+	else:
+		hud.show_banner("%s  %s" % [Game.level_label(Game.current_level), data.name])
+	_touch = TouchControls.new()
+	add_child(_touch)
+	player.power_changed.connect(func(power: int) -> void: hud.set_power(power))
+	player.set_power(Game.carry_power, true)
+	hud.set_power(player.power)
 	_pause_menu = PauseMenu.new()
 	add_child(_pause_menu)
 
-	Audio.play_music(data.get("music", "world%d" % (Game.world_of(Game.current_level) + 1)))
+	Audio.play_music(str(data.get("music", "world1")))
 	if not Game.debug.is_empty():
 		var tools := DebugTools.new()
 		tools.level = self
@@ -130,20 +171,33 @@ func cell(x: int, y: int) -> String:
 	return _map[y][x]
 
 
-func is_solid(x: int, y: int) -> bool:
+## The ground itself (what the terrain draws).
+func is_ground(x: int, y: int) -> bool:
 	return cell(x, y) == "#"
+
+
+func is_solid(x: int, y: int) -> bool:
+	var c := cell(x, y)
+	return c == "#" or c == "B"
 
 
 ## Something a creature can stand on.
 func is_floor(x: int, y: int) -> bool:
 	var c := cell(x, y)
-	return c == "#" or c == "="
+	return c == "#" or c == "=" or c == "B"
 
 
 ## Things walking enemies should turn around at.
 func blocks_walkers(x: int, y: int) -> bool:
-	var c := cell(x, y)
-	return c == "^" or c == "S" or c == "C" or c == "E"
+	return "^SCEMFLT".contains(cell(x, y))
+
+
+func in_water(pos: Vector2) -> bool:
+	return liquid == "water" and pos.y > liquid_y
+
+
+func in_lava(pos: Vector2) -> bool:
+	return liquid == "lava" and pos.y > liquid_y + 8.0
 
 
 ## Enemies only move when they are close to the screen.
@@ -167,6 +221,45 @@ func _spawn_objects() -> void:
 				continue
 			var base := cell_bottom(x, y)
 			match ch:
+				"M", "F", "L":
+					var kind: int = POWER_OF[ch]
+					var power := _add_item(Item.new(), Item.Kind.POWER, base, Rect2(base.x - 26, base.y - 52, 52, 52))
+					power.index = kind
+					power.phase = x * 0.9
+					power.sprite = Fx.sprite(Game.ITEM_ICONS[kind - 1], true)
+					power.add_child(power.sprite)
+					_powers.append(power)
+				"B":
+					var brick := Brick.new()
+					brick.setup(self, Vector2i(x, y))
+					_world.add_child(brick)
+					bricks[Vector2i(x, y)] = brick
+					stars_total += 1
+				"T":
+					var chest := _add_item(Item.new(), Item.Kind.CHEST, base, Rect2(base.x - 40, base.y - 60, 80, 60))
+					chest.sprite = Fx.sprite("items/chest.svg", true)
+					chest.add_child(chest.sprite)
+				"c":
+					var rider := Rider.new()
+					rider.setup_rider(self, base + Vector2(0, -T * 0.5), Game.current_level / 100.0)
+					_world.add_child(rider)
+					enemies.append(rider)
+				"n":
+					var cloud := CloudRide.new()
+					cloud.setup(self, base + Vector2(0, -T * 0.5), true)
+					_world.add_child(cloud)
+				"f", "j":
+					var swimmer := Swimmer.new()
+					swimmer.setup_swimmer(self, ch == "j")
+					swimmer.origin = base + Vector2(0, -T * 0.5)
+					swimmer.position = swimmer.origin
+					_world.add_child(swimmer)
+					enemies.append(swimmer)
+				"u":
+					var ember := Ember.new()
+					ember.setup_ember(self, base.x, (y - 3) * T - 20.0)
+					_world.add_child(ember)
+					enemies.append(ember)
 				"P":
 					_spawn = base
 				"o":
@@ -194,11 +287,7 @@ func _spawn_objects() -> void:
 					goal = _add_item(Goal.new(), Item.Kind.GOAL, base,
 							Rect2(base.x - 40, base.y - 120, 80, 120)) as Goal
 				"s", "x":
-					var enemy := Enemy.new()
-					enemy.setup(self, "slime" if ch == "s" else "spiky", theme_name)
-					enemy.position = base
-					_world.add_child(enemy)
-					enemies.append(enemy)
+					spawn_walker("slime" if ch == "s" else "spiky", base)
 				"b", "v":
 					var flyer := Flyer.new()
 					flyer.setup_flyer(self, theme_name, ch == "v")
@@ -208,11 +297,12 @@ func _spawn_objects() -> void:
 					enemies.append(flyer)
 				"K":
 					var boss := Boss.new()
-					boss.setup_boss(self)
+					boss.setup_boss(self, int(data.get("boss", 1)))
 					boss.position = base
 					_world.add_child(boss)
 					enemies.append(boss)
 					_boss_alive = true
+					_boss = boss
 				"~":
 					var block := Crumble.new()
 					block.level = self
@@ -234,6 +324,20 @@ func _spawn_objects() -> void:
 		mover.setup(Vector2i(m[0], m[1]), Vector2i(m[2], m[3]), float(m[4]), float(m[5]) if m.size() > 5 else 0.0)
 		_world.add_child(mover)
 		movers.append(mover)
+
+
+func spawn_walker(kind: String, at: Vector2) -> Enemy:
+	var enemy := Enemy.new()
+	enemy.setup(self, kind, theme_name)
+	enemy.position = at
+	_world.add_child(enemy)
+	enemies.append(enemy)
+	return enemy
+
+
+## Adds something that runs itself (a loose cloud...) to the world.
+func add_object(node: Node2D) -> void:
+	_world.add_child(node)
 
 
 func _add_item(item: Item, kind: Item.Kind, pos: Vector2, rect: Rect2) -> Item:
@@ -280,7 +384,8 @@ func _add_pickup(kind: Item.Kind, texture: String, x: int, y: int, index: int) -
 func _hint_text(text: String) -> String:
 	var touch := Game.is_touch()
 	return text.replace("[移动]", "左下角的方向按钮" if touch else "键盘上的左右方向键") \
-			.replace("[跳]", "右下角的跳跃按钮" if touch else "空格键")
+			.replace("[跳]", "右下角的跳跃按钮" if touch else "空格键") \
+			.replace("[发射]", "汤圆按钮" if touch else "X 键")
 
 
 ## Sprinkles flowers, bushes and trees over the ground. Purely decorative.
@@ -294,24 +399,33 @@ func _decorate() -> void:
 	var last_big := -10
 	for x in cols:
 		for y in range(1, rows):
-			if not is_solid(x, y) or cell(x, y - 1) != " ":
+			if not is_ground(x, y) or cell(x, y - 1) != " " or (liquid == "lava" and y * T > liquid_y):
 				continue
 			var roll := rng.randf()
 			var pos := Vector2(x * T + T * 0.5 + rng.randf_range(-14, 14), y * T + 6)
 			var roomy := not is_solid(x, y - 2) and not is_solid(x, y - 3) and not is_solid(x, y - 4) \
-					and is_solid(x - 1, y) and is_solid(x + 1, y) and cell(x, y - 2) == " "
+					and is_ground(x - 1, y) and is_ground(x + 1, y) and cell(x, y - 2) == " "
 			var sprite: Sprite2D = null
 			if roll < 0.085 and roomy and x - last_big > 4:
-				sprite = Fx.sprite("deco/%s_b%d.svg" % [theme_name, rng.randi_range(0, 1)], true)
+				sprite = _deco("deco/%%s_b%d.svg" % rng.randi_range(0, 1))
 				sprite.scale *= rng.randf_range(0.9, 1.15)
 				last_big = x
 			elif roll < 0.42:
-				sprite = Fx.sprite("deco/%s_s%d.svg" % [theme_name, rng.randi_range(0, 3)], true)
+				sprite = _deco("deco/%%s_s%d.svg" % rng.randi_range(0, 3))
 				sprite.scale *= rng.randf_range(0.85, 1.1)
 			if sprite:
 				sprite.position = pos
 				sprite.flip_h = rng.randf() < 0.5
 				layer.add_child(sprite)
+
+
+func _deco(pattern: String) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = Fx.themed(pattern, theme_name)
+	s.scale = Vector2(0.5, 0.5)
+	s.centered = false
+	s.offset = Vector2(-s.texture.get_width() * 0.5, -s.texture.get_height())
+	return s
 
 
 # ----------------------------------------------------------------- running --
@@ -335,6 +449,12 @@ func _process(delta: float) -> void:
 			item.sprite.position.y = sin(_time * 2.4 + item.phase) * 6.0
 			var pulse := 1.0 + sin(_time * 4.0 + item.phase) * 0.05
 			item.sprite.scale = Vector2(0.5, 0.5) * pulse
+	for item in _powers:
+		if item.active:
+			item.sprite.position.y = -3.0 + sin(_time * 3.0 + item.phase) * 3.0
+	for i in 3:
+		if Input.is_action_just_pressed("item%d" % (i + 1)) and state == "play":
+			player.use_item(i + 1)
 	for sign_item in _signs:
 		var d := player.global_position - sign_item.global_position
 		sign_item.set_near(absf(d.x) < 120.0 and d.y > -170.0 and d.y < 40.0 and state == "play")
@@ -346,11 +466,20 @@ func _physics_process(delta: float) -> void:
 		_track_safe_spot(delta)
 		if player.global_position.y > height_px + 140.0:
 			_fell()
+		elif in_lava(player.global_position) and player.riding <= 0.0:
+			Fx.burst(fx_layer, Vector2(player.global_position.x, liquid_y), "fx/dot.svg", 12,
+					Color(1.0, 0.7, 0.2, 0.95), 300.0, 0.6, 0.5, 700.0, 50.0)
+			_fell()
 		_combo_timer -= delta
 		if _combo_timer <= 0.0:
 			_combo = 0
 	if state != "win":
 		_update_camera(delta)
+	_touch.set_fire(player.can_shoot() and state == "play")
+	if _boss_alive and not _boss_shown and is_instance_valid(_boss) \
+			and absf(_boss.global_position.x - player.global_position.x) < 760.0:
+		_boss_shown = true
+		hud.set_boss(_boss.hp, _boss.max_hp, str(LevelData.WORLDS[Game.world_of(Game.current_level)].boss))
 
 
 func _touch_items() -> void:
@@ -396,6 +525,13 @@ func _on_touch(item: Item) -> void:
 				player.heal()
 				Audio.play_sfx("heart")
 				Fx.sparkle(fx_layer, item.global_position, Color(1, 0.55, 0.65), 10)
+		Item.Kind.POWER:
+			item.active = false
+			item.hide()
+			player.collect_power(item.index)
+		Item.Kind.CHEST:
+			item.active = false
+			_open_chest(item)
 		Item.Kind.SPRING:
 			if player.velocity.y > -120.0:
 				player.spring()
@@ -414,6 +550,55 @@ func _on_touch(item: Item) -> void:
 				player.refill()
 		Item.Kind.GOAL:
 			_win()
+
+
+## A grown panda's head breaks bricks; a small one only rattles them.
+func head_bump(p: Player) -> void:
+	var cy := int(floor((p.global_position.y - Player.HEIGHT - 8.0) / T))
+	var done := {}
+	for dx: float in [-Player.HALF_WIDTH + 3.0, 0.0, Player.HALF_WIDTH - 3.0]:
+		var key := Vector2i(int(floor((p.global_position.x + dx) / T)), cy)
+		if done.has(key) or not bricks.has(key):
+			continue
+		done[key] = true
+		var brick: Brick = bricks[key]
+		if p.power == Player.Power.NONE:
+			brick.rattle()
+			continue
+		bricks.erase(key)
+		_map[key.y] = _map[key.y].substr(0, key.x) + " " + _map[key.y].substr(key.x + 1)
+		brick.smash()
+		stars_got += 1
+		hud.set_stars(stars_got, stars_total)
+		Audio.play_sfx("star", -5.0, 1.2)
+		Fx.sparkle(fx_layer, brick.position, Color(1, 0.93, 0.45), 6)
+
+
+## The treasure of a bonus stage: power-ups for the pocket and full hearts.
+func _open_chest(chest: Item) -> void:
+	var kind: int = POWER_OF.get(str(data.get("reward", "M")), Player.Power.BIG)
+	Audio.play_sfx("gem")
+	Audio.play_sfx("checkpoint", -4.0)
+	Fx.sparkle(fx_layer, chest.global_position + Vector2(0, -50), Color(1, 0.95, 0.5), 26)
+	chest.sprite.scale = Vector2(0.62, 0.38)
+	chest.create_tween().tween_property(chest.sprite, "scale", Vector2(0.5, 0.5), 0.5) \
+			.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	reward_kind = kind
+	reward_amount = 2
+	Game.add_item(kind, reward_amount)
+	player.refill()
+	for i in reward_amount:
+		var icon := Fx.sprite(Game.ITEM_ICONS[kind - 1])
+		icon.position = chest.global_position + Vector2(0, -40)
+		icon.z_index = 7
+		_world.add_child(icon)
+		var tw := icon.create_tween()
+		tw.tween_property(icon, "position", icon.position + Vector2(-34 + i * 68, -120), 0.5) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(0.9)
+		tw.tween_property(icon, "modulate:a", 0.0, 0.4)
+		tw.tween_callback(icon.queue_free)
+	hud.show_banner("得到 %s ×%d！" % [Game.ITEM_NAMES[kind - 1], reward_amount])
 
 
 ## Remembers the last bit of solid ground the panda stood on, to return there after a fall.
@@ -472,6 +657,7 @@ func _die() -> void:
 
 func _respawn() -> void:
 	player.teleport(_checkpoint, 1.5)
+	player.set_power(Player.Power.NONE, true)
 	player.refill()
 	player.control = true
 	_safe = _checkpoint
@@ -482,6 +668,7 @@ func _respawn() -> void:
 ## Called by the boss when it is beaten: the balloon appears.
 func boss_defeated() -> void:
 	_boss_alive = false
+	hud.set_boss(0, 0)
 	if goal == null:
 		return
 	await get_tree().create_timer(0.8).timeout
@@ -500,6 +687,8 @@ func _win() -> void:
 	player.control = false
 	player.stop_motion()
 	player.invincible = 0.0
+	player.dismount()
+	Game.carry_power = player.power
 	player.rig.modulate.a = 1.0
 	player.rig.set_pose(PandaRig.Pose.CHEER)
 	Audio.duck_music(3.2)
@@ -513,6 +702,8 @@ func _win() -> void:
 	await get_tree().create_timer(1.7).timeout
 	var panel := LevelComplete.new()
 	panel.setup(Game.current_level, gems, stars_got, stars_total)
+	panel.reward_kind = reward_kind
+	panel.reward_amount = reward_amount
 	add_child(panel)
 
 

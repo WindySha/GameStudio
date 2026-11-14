@@ -5,10 +5,27 @@ extends RefCounted
 const SPR := "res://assets/sprites/"
 
 static var _fade: Gradient
+static var _missing := {}
+static var _blank: PlaceholderTexture2D
 
 
 static func tex(path: String) -> Texture2D:
-	return load(SPR + path) as Texture2D
+	if ResourceLoader.exists(SPR + path):
+		return load(SPR + path) as Texture2D
+	if not _missing.has(path):
+		_missing[path] = true
+		push_warning("missing sprite: " + path)
+	if _blank == null:
+		_blank = PlaceholderTexture2D.new()
+		_blank.size = Vector2(96, 96)
+	return _blank
+
+
+## A per-theme sprite such as "tiles/%s_03_0.svg"; falls back to the meadow one.
+static func themed(pattern: String, theme: String) -> Texture2D:
+	if ResourceLoader.exists(SPR + pattern % theme):
+		return load(SPR + pattern % theme) as Texture2D
+	return tex(pattern % "meadow")
 
 
 ## Sprite2D shown at half size (art is authored at 2x). With `bottom` the origin is bottom-centre.

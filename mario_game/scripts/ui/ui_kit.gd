@@ -124,7 +124,7 @@ static func panel(color := CREAM, radius := 40) -> PanelContainer:
 
 static func texture_rect(path: String, size: float) -> TextureRect:
 	var t := TextureRect.new()
-	t.texture = load("res://assets/sprites/" + path)
+	t.texture = Fx.tex(path)
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.custom_minimum_size = Vector2(size, size)

@@ -30,7 +30,11 @@ func setup(p_level: Level, p_kind: String, theme: String) -> void:
 		speed = 42.0
 		half_width = 26.0
 		height = 44.0
-	sprite = Fx.sprite("enemies/%s_%s.svg" % [kind, theme], true)
+	sprite = Sprite2D.new()
+	sprite.texture = Fx.themed("enemies/" + kind + "_%s.svg", theme)
+	sprite.scale = _base_scale
+	sprite.centered = false
+	sprite.offset = Vector2(-sprite.texture.get_width() * 0.5, -sprite.texture.get_height())
 	add_child(sprite)
 	_t = randf() * 6.0
 
@@ -86,6 +90,12 @@ func _check_player() -> void:
 func _stomped(p: Player) -> void:
 	p.bounce()
 	die()
+
+
+## A rice ball thrown by the panda hit this creature. Returns true if the ball is used up.
+func hit_by_bullet() -> bool:
+	die()
+	return true
 
 
 func die() -> void:

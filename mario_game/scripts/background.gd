@@ -5,13 +5,55 @@ extends Node2D
 
 const BG := "res://assets/sprites/bg/"
 const STRIP_W := 2048.0
+## Per theme: sun or moon ("" = none), cloud tint and count, drifting particles
+## (and their colour), the dust the panda kicks up, and a few extras.
 const SETTINGS := {
-	"meadow": {"orb": "sun", "cloud": Color(1, 1, 1, 0.95), "clouds": 6, "ambient": "petals"},
-	"desert": {"orb": "sun", "cloud": Color(1, 1, 1, 0.85), "clouds": 3, "ambient": ""},
-	"snow": {"orb": "sun", "cloud": Color(1, 1, 1, 0.9), "clouds": 7, "ambient": "snow"},
-	"night": {"orb": "moon", "cloud": Color(0.5, 0.5, 0.9, 0.3), "clouds": 4, "ambient": "fireflies"},
-	"candy": {"orb": "sun", "cloud": Color(1, 0.95, 0.98, 0.95), "clouds": 7, "ambient": "sparkles"},
+	"meadow": {"orb": "sun", "cloud": Color(1, 1, 1, 0.95), "clouds": 6, "ambient": "petals",
+		"dust": Color(0.93, 0.88, 0.75, 0.75)},
+	"beach": {"orb": "sun", "cloud": Color(1, 1, 1, 0.9), "clouds": 5, "ambient": "",
+		"dust": Color(1.0, 0.93, 0.72, 0.8)},
+	"desert": {"orb": "sun", "cloud": Color(1, 1, 1, 0.85), "clouds": 3, "ambient": "",
+		"dust": Color(1.0, 0.9, 0.66, 0.8)},
+	"jungle": {"orb": "sun", "cloud": Color(1, 1, 1, 0.8), "clouds": 4, "ambient": "petals",
+		"tint": Color(0.62, 0.9, 0.45, 0.8), "dust": Color(0.8, 0.9, 0.7, 0.75)},
+	"snow": {"orb": "sun", "cloud": Color(1, 1, 1, 0.9), "clouds": 7, "ambient": "snow",
+		"dust": Color(1, 1, 1, 0.9)},
+	"ocean": {"orb": "", "cloud": Color(1, 1, 1, 0.0), "clouds": 0, "ambient": "bubbles",
+		"dust": Color(0.85, 0.95, 1.0, 0.5)},
+	"night": {"orb": "moon", "cloud": Color(0.5, 0.5, 0.9, 0.3), "clouds": 4, "ambient": "fireflies",
+		"stars": true, "dust": Color(0.8, 0.76, 1.0, 0.65)},
+	"autumn": {"orb": "sun", "cloud": Color(1, 0.97, 0.9, 0.9), "clouds": 5, "ambient": "petals",
+		"tint": Color(1.0, 0.6, 0.25, 0.85), "dust": Color(0.95, 0.82, 0.62, 0.8)},
+	"cave": {"orb": "", "cloud": Color(1, 1, 1, 0.0), "clouds": 0, "ambient": "fireflies",
+		"tint": Color(0.5, 1.0, 0.95, 0.9), "dust": Color(0.75, 0.8, 0.9, 0.65)},
+	"volcano": {"orb": "sun", "cloud": Color(0.35, 0.25, 0.25, 0.55), "clouds": 5, "ambient": "embers",
+		"dust": Color(0.6, 0.5, 0.48, 0.75)},
+	"candy": {"orb": "sun", "cloud": Color(1, 0.95, 0.98, 0.95), "clouds": 7, "ambient": "sparkles",
+		"rainbow": true, "dust": Color(1.0, 0.86, 0.93, 0.85)},
+	"sakura": {"orb": "sun", "cloud": Color(1, 0.96, 0.98, 0.95), "clouds": 6, "ambient": "petals",
+		"tint": Color(1.0, 0.72, 0.85, 0.9), "dust": Color(1.0, 0.9, 0.93, 0.8)},
+	"deepsea": {"orb": "", "cloud": Color(1, 1, 1, 0.0), "clouds": 0, "ambient": "bubbles",
+		"dust": Color(0.7, 0.85, 1.0, 0.5)},
+	"storm": {"orb": "", "cloud": Color(0.45, 0.45, 0.6, 0.85), "clouds": 10, "ambient": "snow",
+		"tint": Color(0.75, 0.82, 1.0, 0.6), "dust": Color(0.8, 0.8, 0.9, 0.7)},
+	"temple": {"orb": "sun", "cloud": Color(1, 0.97, 0.85, 0.85), "clouds": 3, "ambient": "sparkles",
+		"dust": Color(1.0, 0.9, 0.6, 0.8)},
+	"aurora": {"orb": "moon", "cloud": Color(0.6, 0.8, 0.95, 0.3), "clouds": 3, "ambient": "snow",
+		"stars": true, "dust": Color(0.95, 1, 1, 0.85)},
+	"swamp": {"orb": "moon", "cloud": Color(0.5, 0.75, 0.55, 0.3), "clouds": 5, "ambient": "fireflies",
+		"stars": true, "dust": Color(0.7, 0.85, 0.65, 0.65)},
+	"castle": {"orb": "moon", "cloud": Color(0.3, 0.22, 0.3, 0.5), "clouds": 4, "ambient": "embers",
+		"dust": Color(0.65, 0.6, 0.65, 0.7)},
+	"rainbow": {"orb": "sun", "cloud": Color(1, 1, 1, 0.97), "clouds": 10, "ambient": "sparkles",
+		"rainbow": true, "dust": Color(1, 1, 1, 0.85)},
+	"space": {"orb": "moon", "cloud": Color(0.6, 0.5, 0.95, 0.25), "clouds": 3, "ambient": "sparkles",
+		"stars": true, "dust": Color(0.8, 0.78, 1.0, 0.6)},
 }
+
+
+static func setting(theme: String, key: String, fallback: Variant = null) -> Variant:
+	var cfg: Dictionary = SETTINGS.get(theme, SETTINGS.meadow)
+	return cfg.get(key, fallback)
 
 
 ## Twinkling stars for the night sky.
@@ -36,8 +78,8 @@ class StarField extends Control:
 ## layers scroll by themselves (used by menus, which have no moving camera).
 ## `height` is the height of the level, so tall levels get clouds all the way up.
 func setup(theme: String, bottom_y: float, drift := 0.0, height := 720.0) -> void:
-	var info: Dictionary = ThemeData.THEMES[theme]
-	var cfg: Dictionary = SETTINGS[theme]
+	var info: Dictionary = ThemeData.THEMES.get(theme, ThemeData.THEMES.meadow)
+	var cfg: Dictionary = SETTINGS.get(theme, SETTINGS.meadow)
 	z_index = -50
 
 	var sky_layer := CanvasLayer.new()
@@ -60,7 +102,7 @@ func setup(theme: String, bottom_y: float, drift := 0.0, height := 720.0) -> voi
 	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sky_layer.add_child(sky)
 
-	if theme == "night":
+	if cfg.get("stars", false):
 		for i in 2:
 			var stars := StarField.new()
 			stars.seed_value = 11 + i * 7
@@ -70,22 +112,23 @@ func setup(theme: String, bottom_y: float, drift := 0.0, height := 720.0) -> voi
 			tw.tween_property(stars, "modulate:a", 0.35, 1.3 + i * 0.9).set_trans(Tween.TRANS_SINE)
 			tw.tween_property(stars, "modulate:a", 1.0, 1.3 + i * 0.9).set_trans(Tween.TRANS_SINE)
 
-	var orb := TextureRect.new()
-	orb.texture = load(BG + cfg.orb + ".svg")
-	orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	orb.anchor_left = 0.8
-	orb.anchor_right = 0.8
-	orb.anchor_top = 0.2
-	orb.anchor_bottom = 0.2
-	var orb_size := orb.texture.get_size() * 0.75
-	orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	orb.offset_left = -orb_size.x * 0.5
-	orb.offset_right = orb_size.x * 0.5
-	orb.offset_top = -orb_size.y * 0.5
-	orb.offset_bottom = orb_size.y * 0.5
-	sky_layer.add_child(orb)
+	if str(cfg.orb) != "":
+		var orb := TextureRect.new()
+		orb.texture = load(BG + cfg.orb + ".svg")
+		orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		orb.anchor_left = 0.8
+		orb.anchor_right = 0.8
+		orb.anchor_top = 0.2
+		orb.anchor_bottom = 0.2
+		var orb_size := orb.texture.get_size() * 0.75
+		orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		orb.offset_left = -orb_size.x * 0.5
+		orb.offset_right = orb_size.x * 0.5
+		orb.offset_top = -orb_size.y * 0.5
+		orb.offset_bottom = orb_size.y * 0.5
+		sky_layer.add_child(orb)
 
-	if theme == "candy":
+	if cfg.get("rainbow", false):
 		var bow_layer := _parallax(0.05, STRIP_W * 2.0, drift)
 		var bow := Sprite2D.new()
 		bow.texture = load(BG + "rainbow.svg")
@@ -115,7 +158,7 @@ func setup(theme: String, bottom_y: float, drift := 0.0, height := 720.0) -> voi
 	_strip(theme, "far", 0.12, bottom_y - 130.0, Color(info.far), drift)
 	_strip(theme, "mid", 0.28, bottom_y - 70.0, Color(info.mid), drift)
 	_strip(theme, "near", 0.5, bottom_y - 16.0, Color(info.near), drift)
-	_ambient(str(cfg.ambient))
+	_ambient(str(cfg.ambient), cfg.get("tint", Color(0, 0, 0, 0)))
 
 
 func _parallax(scroll: float, repeat: float, drift: float) -> Parallax2D:
@@ -132,7 +175,7 @@ func _parallax(scroll: float, repeat: float, drift: float) -> Parallax2D:
 func _strip(theme: String, strip: String, scroll: float, strip_bottom: float, fill: Color, drift: float) -> void:
 	var layer := _parallax(scroll, STRIP_W, drift)
 	var sprite := Sprite2D.new()
-	sprite.texture = load(BG + "%s_%s.svg" % [theme, strip])
+	sprite.texture = Fx.themed("bg/%s_" + strip + ".svg", theme)
 	sprite.centered = false
 	sprite.position = Vector2(0, strip_bottom - sprite.texture.get_height())
 	layer.add_child(sprite)
@@ -146,7 +189,7 @@ func _strip(theme: String, strip: String, scroll: float, strip_bottom: float, fi
 
 
 ## Gentle screen-space particles in front of the scenery.
-func _ambient(kind: String) -> void:
+func _ambient(kind: String, tint := Color(0, 0, 0, 0)) -> void:
 	if kind == "":
 		return
 	var layer := CanvasLayer.new()
@@ -188,6 +231,22 @@ func _ambient(kind: String) -> void:
 			p.scale_amount_min = 0.35
 			p.scale_amount_max = 0.6
 			p.color = Color(1.0, 0.8, 0.88, 0.8)
+		"bubbles", "embers":
+			var bubbles := kind == "bubbles"
+			p.texture = Fx.tex("fx/bubble.svg" if bubbles else "fx/dot.svg")
+			p.amount = 22 if bubbles else 26
+			p.lifetime = 8.0
+			p.preprocess = 8.0
+			p.position = Vector2(900, 760)
+			p.emission_rect_extents = Vector2(1100, 10)
+			p.direction = Vector2(0.1, -1)
+			p.spread = 14.0
+			p.gravity = Vector2.ZERO
+			p.initial_velocity_min = 60.0
+			p.initial_velocity_max = 130.0
+			p.scale_amount_min = 0.3 if bubbles else 0.2
+			p.scale_amount_max = 0.8 if bubbles else 0.45
+			p.color = Color(1, 1, 1, 0.55) if bubbles else Color(1.0, 0.6, 0.2, 0.9)
 		"fireflies", "sparkles":
 			var firefly := kind == "fireflies"
 			p.texture = Fx.tex("fx/dot.svg" if firefly else "fx/sparkle.svg")
@@ -208,4 +267,6 @@ func _ambient(kind: String) -> void:
 			ramp.offsets = PackedFloat32Array([0.0, 0.3, 0.7, 1.0])
 			ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
 			p.color_ramp = ramp
+	if tint.a > 0.0:
+		p.color = tint
 	layer.add_child(p)

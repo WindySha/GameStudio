@@ -6,6 +6,9 @@ var _level := 0
 var _gems := 0
 var _stars := 0
 var _stars_total := 0
+## Set for bonus stages: what the treasure chest gave.
+var reward_kind := 0
+var reward_amount := 0
 
 
 func setup(level: int, gems: int, stars: int, stars_total: int) -> void:
@@ -40,11 +43,13 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
 
+	var bonus := Game.is_bonus(_level)
 	var all_gems := _gems == 7
-	var title := UI.label("太棒了！全部找到！" if all_gems else "过关啦！", 60, UI.ORANGE, 12, Color.WHITE)
+	var title := UI.label("奖励到手！" if bonus else ("太棒了！全部找到！" if all_gems else "过关啦！"), 60, UI.ORANGE, 12, Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := UI.label("%s  %s" % [Game.level_label(_level), LevelData.LEVELS[_level].name], 30, UI.INK)
+	var sub := UI.label("%s · 奖励关" % Game.world_name(Game.world_of(_level)) if bonus
+			else "%s  %s" % [Game.level_label(_level), LevelData.LEVELS[_level].name], 30, UI.INK)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
@@ -60,6 +65,15 @@ func _ready() -> void:
 			icon.modulate = Color(0.55, 0.6, 0.7, 0.9)
 		gem_row.add_child(icon)
 		icons.append(icon)
+	if bonus:
+		for icon in icons:
+			icon.queue_free()
+		icons.clear()
+		if reward_kind > 0:
+			gem_row.add_child(UI.texture_rect(Game.ITEM_ICONS[reward_kind - 1], 96))
+			gem_row.add_child(UI.label("%s ×%d" % [Game.ITEM_NAMES[reward_kind - 1], reward_amount], 44, UI.INK))
+		else:
+			gem_row.add_child(UI.label("别忘了打开宝箱哦！", 34, UI.INK))
 
 	var star_row := HBoxContainer.new()
 	star_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -78,8 +92,8 @@ func _ready() -> void:
 	var retry := UI.icon_button("retry", UI.ORANGE, 88)
 	retry.pressed.connect(func() -> void: Game.start_level(_level))
 	buttons.add_child(retry)
-	var last := _level + 1 >= Game.level_count()
-	var next := UI.button("大结局" if last else "下一关", UI.GREEN, "next", 38, Vector2(250, 88))
+	var last := _level + 1 == Game.level_count()
+	var next := UI.button("继续" if bonus else ("大结局" if last else "下一关"), UI.GREEN, "next", 38, Vector2(250, 88))
 	next.pressed.connect(func() -> void: Game.next_level())
 	buttons.add_child(next)
 
@@ -99,7 +113,7 @@ func _ready() -> void:
 		for b: Button in [levels, retry, next]:
 			b.focus_mode = Control.FOCUS_ALL
 		next.grab_focus())
-	for i in 3:
+	for i in icons.size():
 		if _gems & (1 << i):
 			var icon := icons[i]
 			icon.pivot_offset = icon.size * 0.5

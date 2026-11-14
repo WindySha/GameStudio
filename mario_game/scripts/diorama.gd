@@ -10,22 +10,30 @@ var _fill: Texture2D
 
 
 func setup(theme: String, seed_value := 2024) -> void:
-	var dir := "res://assets/sprites/tiles/%s_" % theme
-	_tops = [load(dir + "14_0.svg"), load(dir + "14_1.svg")]
-	_fill = load(dir + "15_0.svg")
+	_tops = [Fx.themed("tiles/%s_14_0.svg", theme), Fx.themed("tiles/%s_14_1.svg", theme)]
+	_fill = Fx.themed("tiles/%s_15_0.svg", theme)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	for i in 30:
 		var deco: Sprite2D
 		if rng.randf() < 0.2:
-			deco = Fx.sprite("deco/%s_b%d.svg" % [theme, rng.randi_range(0, 1)], true)
+			deco = _deco("deco/%%s_b%d.svg" % rng.randi_range(0, 1), theme)
 		else:
-			deco = Fx.sprite("deco/%s_s%d.svg" % [theme, rng.randi_range(0, 3)], true)
+			deco = _deco("deco/%%s_s%d.svg" % rng.randi_range(0, 3), theme)
 		deco.position = Vector2(-150 + i * 105 + rng.randf_range(-30, 30), GROUND_Y + 6)
 		deco.flip_h = rng.randf() < 0.5
 		deco.show_behind_parent = true
 		add_child(deco)
 	queue_redraw()
+
+
+func _deco(pattern: String, theme: String) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = Fx.themed(pattern, theme)
+	s.scale = Vector2(0.5, 0.5)
+	s.centered = false
+	s.offset = Vector2(-s.texture.get_width() * 0.5, -s.texture.get_height())
+	return s
 
 
 func _draw() -> void:

@@ -21,10 +21,10 @@ func build(level: Level) -> void:
 	var theme := level.theme_name
 	var tiles: Array = []
 	for mask in 16:
-		tiles.append([load(DIR + "%s_%02d_0.svg" % [theme, mask]), load(DIR + "%s_%02d_1.svg" % [theme, mask])])
+		tiles.append([Fx.themed("tiles/%%s_%02d_0.svg" % mask, theme), Fx.themed("tiles/%%s_%02d_1.svg" % mask, theme)])
 	var planks := {}
 	for piece: String in ["l", "m", "r", "s"]:
-		planks[piece] = load(DIR + "%s_plank_%s.svg" % [theme, piece])
+		planks[piece] = Fx.themed("tiles/%s_plank_" + piece + ".svg", theme)
 
 	var chunks := {}
 	var depth := PackedInt32Array()
@@ -41,13 +41,13 @@ func build(level: Level) -> void:
 					_chunk(chunks, x).cmds.append([planks[piece], Rect2(x * T, y * T, T, 24), Color.WHITE, 100])
 				continue
 			var mask := 0
-			if level.is_solid(x, y - 1):
+			if level.is_ground(x, y - 1):
 				mask |= 1
-			if y == level.rows - 1 or level.is_solid(x, y + 1):
+			if y == level.rows - 1 or level.is_ground(x, y + 1):
 				mask |= 2
-			if x == 0 or level.is_solid(x - 1, y):
+			if x == 0 or level.is_ground(x - 1, y):
 				mask |= 4
-			if x == level.cols - 1 or level.is_solid(x + 1, y):
+			if x == level.cols - 1 or level.is_ground(x + 1, y):
 				mask |= 8
 			var variant := (x * 7 + y * 13 + (x * y) % 5) & 1
 			var shade := 1.0 - minf(depth[x], 5) * 0.035
@@ -79,17 +79,17 @@ func _build_collision(level: Level) -> void:
 	for y in level.rows:
 		var x := 0
 		while x < level.cols:
-			if not level.is_solid(x, y) or used.has(Vector2i(x, y)):
+			if not level.is_ground(x, y) or used.has(Vector2i(x, y)):
 				x += 1
 				continue
 			var x1 := x
-			while x1 + 1 < level.cols and level.is_solid(x1 + 1, y) and not used.has(Vector2i(x1 + 1, y)):
+			while x1 + 1 < level.cols and level.is_ground(x1 + 1, y) and not used.has(Vector2i(x1 + 1, y)):
 				x1 += 1
 			var y1 := y
 			while y1 + 1 < level.rows:
 				var whole_row := true
 				for xx in range(x, x1 + 1):
-					if not level.is_solid(xx, y1 + 1) or used.has(Vector2i(xx, y1 + 1)):
+					if not level.is_ground(xx, y1 + 1) or used.has(Vector2i(xx, y1 + 1)):
 						whole_row = false
 						break
 				if not whole_row:

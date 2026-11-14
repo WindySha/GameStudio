@@ -1,13 +1,15 @@
 class_name TouchControls
 extends CanvasLayer
-## Three big on-screen buttons for phones and tablets: left / right on the left
-## side, jump on the right. Hidden when there is no touch screen.
+## Big on-screen buttons for phones and tablets: left / right on the left side,
+## jump on the right, and - only while the panda can throw rice balls - a fire
+## button next to jump. Hidden when there is no touch screen.
 
 const DIR := "res://assets/sprites/ui/"
 
 var _left: TouchScreenButton
 var _right: TouchScreenButton
 var _jump: TouchScreenButton
+var _fire: TouchScreenButton
 
 
 func _ready() -> void:
@@ -18,12 +20,16 @@ func _ready() -> void:
 	_left = _button("left", "move_left", 0.5, true)
 	_right = _button("right", "move_right", 0.5, true)
 	_jump = _button("jump", "jump", 0.62, false)
+	_fire = _button("fire", "fire", 0.46, false)
+	_fire.visible = false
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
 
 func _button(icon: String, action: String, button_scale: float, passby: bool) -> TouchScreenButton:
 	var b := TouchScreenButton.new()
+	if not ResourceLoader.exists(DIR + "touch_%s.svg" % icon):
+		icon = "jump"
 	b.texture_normal = load(DIR + "touch_%s.svg" % icon)
 	b.texture_pressed = load(DIR + "touch_%s_down.svg" % icon)
 	b.action = action
@@ -50,3 +56,9 @@ func _layout() -> void:
 	_place(_left, Vector2(m.x + 100.0, y))
 	_place(_right, Vector2(m.x + 290.0, y))
 	_place(_jump, Vector2(size.x - m.z - 125.0, y - 14.0))
+	_place(_fire, Vector2(size.x - m.z - 310.0, y + 18.0))
+
+
+func set_fire(on: bool) -> void:
+	if _fire and _fire.visible != on:
+		_fire.visible = on

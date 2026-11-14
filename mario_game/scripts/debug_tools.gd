@@ -7,6 +7,8 @@ extends Node
 ##   --pause / --win  open the pause menu / jump straight to the level-complete panel
 ##   --touch          show the on-screen touch buttons on a desktop
 ##   --autoplay       let a simple bot play every level and report (see scripts/bot.gd)
+##   --power=N        start with a power-up (1 big, 2 throw, 3 glide)
+##   --selftest       run the scripted checks of scripts/selftest.gd and quit
 
 var level: Level
 
@@ -24,6 +26,8 @@ func _ready() -> void:
 		level.toggle_pause.call_deferred()
 	if Game.debug.has("win"):
 		_win_soon()
+	if Game.debug.has("selftest") and not SelfTest.running:
+		Game.add_child(SelfTest.new())
 	if Game.debug.has("autoplay"):
 		var bot := Bot.new()
 		bot.level = level
