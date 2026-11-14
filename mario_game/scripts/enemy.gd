@@ -30,6 +30,8 @@ func setup(p_level: Level, p_kind: String, theme: String) -> void:
 		speed = 42.0
 		half_width = 26.0
 		height = 44.0
+	# Creatures get a little quicker from world to world.
+	speed *= 1.0 + Game.world_of(Game.current_level) * 0.025
 	sprite = Sprite2D.new()
 	sprite.texture = Fx.themed("enemies/" + kind + "_%s.svg", theme)
 	sprite.scale = _base_scale

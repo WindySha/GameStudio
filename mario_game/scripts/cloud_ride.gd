@@ -27,11 +27,11 @@ func setup(p_level: Level, pos: Vector2, forever: bool) -> void:
 	add_child(_front)
 	_rest_y = pos.y
 	if not forever:
-		# Sink until it hangs about a tile and a half above the ground.
+		# Sink until it hangs low enough to walk or hop into.
 		var cx := int(floor(pos.x / T))
 		for cy in range(int(floor(pos.y / T)), level.rows):
 			if level.is_floor(cx, cy):
-				_rest_y = maxf(pos.y, cy * T - 100.0)
+				_rest_y = maxf(pos.y, cy * T - 70.0)
 				break
 
 

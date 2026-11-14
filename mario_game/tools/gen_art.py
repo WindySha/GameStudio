@@ -52,6 +52,11 @@ THEMES["snow"].update(sky=["#6DB3EE", "#B9DDF8", "#F1FAFF"], far="#C4DBF3", mid=
 THEMES["night"].update(sky=["#10153F", "#2A2A6E", "#5A4396"], far="#231F55", mid="#2B2766", near="#1C1A4A")
 THEMES["candy"].update(sky=["#FF9DCB", "#FFC4DD", "#FFEFC9"], far="#D5B8FA", mid="#A9EBDD", near="#FFD1E8")
 
+# The 15 extra worlds live in gen_art3.py. THEMES ends up in world order (1..20).
+import gen_art3  # noqa: E402
+THEMES.update(gen_art3.NEW_THEMES)
+THEMES = dict((name, THEMES[name]) for name in gen_art3.WORLD_ORDER)
+
 
 def save(svg, name):
     svg.save(OUT, name)
@@ -143,7 +148,8 @@ def face(cx, cy, gap, look=2.5, r=11, angry=False, mouth=True, ink="#1B1C26"):
     return out
 
 
-def gen_slime(theme, c):
+def gen_slime(theme, c, topper=None):
+    """topper: optional callable(svg) -> shapes, a little ornament on the head (extra worlds)."""
     s = Svg(128, 104)
     d = ("M 12 96 C 3 96 5 70 12 56 C 22 27 44 11 64 11 C 84 11 106 27 116 56 "
          "C 123 70 125 96 116 96 Z")
@@ -153,13 +159,16 @@ def gen_slime(theme, c):
     s.add(face(68, 58, 18))
     s.add(ellipse(36, 74, 8, 5, "#FF8FA3", op=0.6))
     s.add(ellipse(100, 74, 8, 5, "#FF8FA3", op=0.6))
+    if topper:
+        s.add(topper(s))
     save(s, "enemies/slime_%s.svg" % theme)
 
 
-def gen_bee(theme, c):
-    stripe = "#4A3728" if theme != "snow" else "#5B86C4"
-    if theme == "candy":
-        stripe = "#D94F96"
+def gen_bee(theme, c, stripe=None, wing=("#EAF7FF", "#9CC9E8")):
+    if stripe is None:
+        stripe = "#4A3728" if theme != "snow" else "#5B86C4"
+        if theme == "candy":
+            stripe = "#D94F96"
     s = Svg(120, 104)
     # stinger
     s.add(poly([(6, 56), (24, 46), (24, 66)], dark(stripe, 0.1)))
@@ -177,7 +186,7 @@ def gen_bee(theme, c):
     save(s, "enemies/flyer_%s.svg" % theme)
 
     w = Svg(72, 72, centered=True)   # wing, pivot = root at the bottom of the wing
-    w.add(ellipse(0, -24, 17, 27, "#EAF7FF", "#9CC9E8", 3.5, op=0.88))
+    w.add(ellipse(0, -24, 17, 27, wing[0], wing[1], 3.5, op=0.88))
     w.add(ellipse(-4, -30, 6, 12, WHITE, op=0.7))
     save(w, "enemies/wing_%s.svg" % theme)
 
@@ -201,10 +210,11 @@ def gen_bat(theme, c):
     save(w, "enemies/wing_%s.svg" % theme)
 
 
-def gen_spiky(theme, c):
+def gen_spiky(theme, c, spike_c=None):
     s = Svg(132, 116)
     cx, cy, R = 66, 86, 48
-    spike_c = {"meadow": "#F4E3C1", "desert": "#F7F3D0", "snow": "#FFFFFF", "night": "#E8DBFF", "candy": "#FFFFFF"}[theme]
+    if spike_c is None:
+        spike_c = {"meadow": "#F4E3C1", "desert": "#F7F3D0", "snow": "#FFFFFF", "night": "#E8DBFF", "candy": "#FFFFFF"}[theme]
     dk = dark(c, 0.5)
     spikes = []
     n = 7
@@ -246,6 +256,7 @@ def gen_boss():
     s.add(ellipse(100, 222, 22, 13, "#FF5A8A", op=0.55))
     s.add(ellipse(284, 222, 22, 13, "#FF5A8A", op=0.55))
     save(s, "enemies/boss.svg")
+    save(s, "enemies/boss_11.svg")      # world 11 (candy) keeps the original Jelly King
 
 
 # ----------------------------------------------------------------- items ----
@@ -419,8 +430,11 @@ def gen_items():
     save(s, "items/crumble.svg")
 
 
-def gen_planks(theme, c):
+def gen_planks(theme, c, style_name=None):
     """One-way platforms: left end, middle, right end and single piece."""
+    style_name = style_name or theme
+    if style_name in gen_art3.PLANK_STYLES:
+        return gen_art3.gen_planks_extra(theme, c, style_name)
     dk = dark(c, 0.48)
     for name, (tl, tr) in (("l", (16, 0)), ("m", (0, 0)), ("r", (0, 16)), ("s", (16, 16))):
         s = Svg(128, 48)
@@ -429,10 +443,10 @@ def gen_planks(theme, c):
         inner = [rect(0, 0, 128, 48, 0, s.lin([light(c, 0.3), c, dark(c, 0.12)])),
                  rect(0, 2, 128, 9, 0, WHITE, op=0.3),
                  rect(0, 32, 128, 12, 0, "#000000", op=0.12)]
-        if theme == "candy":
+        if style_name == "candy":
             for x in range(0, 128, 32):
                 inner.append(rect(x + 14, 0, 4, 48, 0, dk, op=0.25))
-        elif theme == "snow":
+        elif style_name == "snow":
             inner.append(line([(20, 34), (44, 12)], WHITE, 4, op=0.5))
             inner.append(line([(70, 36), (100, 10)], WHITE, 4, op=0.5))
         else:
@@ -485,6 +499,8 @@ def cap_edge(style_name, cap_h):
             dep = (40, 16, 30, 12)[i]
             d += " L %s %s Q %s %s %s %s L %s %s" % (
                 f(x - 4), f(cap_h), f(x - p / 2), f(cap_h + dep * 1.6), f(x - p + 4), f(cap_h), f(x - p), f(cap_h))
+    else:
+        d = gen_art3.cap_edge_extra(style_name, cap_h)
     return d
 
 
@@ -501,19 +517,23 @@ def gen_tile(theme, pal, mask, variant):
     rnd = random.Random("%s-%d-%d" % (theme, mask, variant))
     g = [rect(0, 0, T, T, 0, pal["body"])]
 
-    # body detail
+    # body detail ("tex"/"capdeco" let the extra worlds pick a look; the first five use their own name)
+    tex = pal.get("tex", theme)
+    capdeco = pal.get("capdeco", theme)
     top_free = 22 if U else 62
-    if theme == "desert":
+    if tex in gen_art3.TILE_TEX:
+        g += gen_art3.tile_texture(tex, pal, rnd, U, top_free)
+    elif tex == "desert":
         for y in (72, 104) if not U else (24, 60, 96):
             g.append(line([(0, y), (T, y)], pal["body_d"], 3, op=0.55))
         for i in range(3):
             x, y = rnd.uniform(16, 112), rnd.uniform(top_free, 112)
             g.append(ellipse(x, y, rnd.uniform(4, 7), rnd.uniform(3, 4.5), pal["body_l"], op=0.8))
-    elif theme == "candy":
+    elif tex == "candy":
         for i in range(7):
             x, y = rnd.uniform(14, 114), rnd.uniform(top_free, 114)
             g.append(circle(x, y, rnd.uniform(3, 6.5), pal["body_d"], op=0.75))
-    elif theme == "snow":
+    elif tex == "snow":
         for i in range(3):
             x, y = rnd.uniform(24, 100), rnd.uniform(top_free, 104)
             w = rnd.uniform(14, 26)
@@ -541,22 +561,24 @@ def gen_tile(theme, pal, mask, variant):
         g.append(path(shadow, dark(pal["body_d"], 0.25), op=0.45))
         capd = "M 0 0 L %s 0 L %s %s%s Z" % (f(T), f(T), f(cap_h), edge)
         g.append(path(capd, s.lin([(0, pal["cap_l"]), (0.45, pal["cap"]), (1, pal["cap_d"])])))
-        g.append(rect(0, 6, T, 7, 0, pal["cap_l"], op=0.9 if theme != "snow" else 0.0))
-        if theme == "candy":
+        g.append(rect(0, 6, T, 7, 0, pal["cap_l"], op=0.9 if capdeco != "snow" else 0.0))
+        if capdeco in gen_art3.CAP_DECO:
+            g += gen_art3.cap_deco(capdeco, pal, rnd, cap_h)
+        elif capdeco == "candy":
             for i in range(6):
                 x, y = rnd.uniform(10, 118), rnd.uniform(14, 34)
                 col = rnd.choice(["#FFFFFF", "#FFE066", "#7FE3F0", "#B5F08A"])
                 a = rnd.uniform(0, 180)
                 g.append(rect(x - 6, y - 2, 12, 5, 2.5, col, extra='transform="rotate(%s %s %s)"' % (f(a), f(x), f(y))))
-        elif theme in ("meadow", "night"):
+        elif capdeco in ("meadow", "night"):
             for i in range(3):
                 x = rnd.uniform(12, 116)
                 g.append(line([(x, 30), (x + 3, 18)], pal["cap_d"], 3, op=0.6))
-        elif theme == "snow":
+        elif capdeco == "snow":
             for i in range(3):
                 x, y = rnd.uniform(14, 114), rnd.uniform(14, 30)
                 g.append(circle(x, y, rnd.uniform(2, 4), pal["cap_d"], op=0.9))
-        elif theme == "desert":
+        elif capdeco == "desert":
             for i in range(4):
                 x, y = rnd.uniform(10, 118), rnd.uniform(16, 32)
                 g.append(circle(x, y, rnd.uniform(1.5, 3), pal["cap_d"], op=0.9))
@@ -597,11 +619,13 @@ def gen_tiles():
         for mask in range(16):
             for v in range(2):
                 gen_tile(theme, pal, mask, v)
-        gen_planks(theme, pal["plank"])
+        gen_planks(theme, pal["plank"], pal.get("plank_style"))
 
 
 def gen_enemies():
     for theme, pal in THEMES.items():
+        if theme in gen_art3.NEW_THEMES:
+            continue                    # drawn by gen_art3.gen_theme_enemies
         gen_slime(theme, pal["slime"])
         gen_spiky(theme, pal["spiky"])
         if theme == "night":
@@ -618,6 +642,7 @@ def main():
     gen_tiles()
     import gen_art2
     gen_art2.main(OUT)
+    gen_art3.main(OUT)
     n = sum(len(fs) for _, _, fs in os.walk(OUT))
     print("art generated: %d files under %s" % (n, os.path.relpath(OUT, ROOT)))
 

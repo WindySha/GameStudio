@@ -5,7 +5,7 @@ extends Enemy
 ## drifts down - hop in to fly it for a while. The node origin is the cloud centre.
 
 const TRACK_SPEED := 115.0
-const RANGE := 5.5 * 64.0
+const RANGE := 4.5 * 64.0
 
 var origin: Vector2
 var interval := 2.6
@@ -23,7 +23,7 @@ func setup_rider(p_level: Level, pos: Vector2, difficulty: float) -> void:
 	position = pos
 	half_width = 34.0
 	height = 58.0
-	interval = lerpf(2.8, 1.7, difficulty)
+	interval = lerpf(3.2, 1.8, clampf(difficulty, 0.0, 1.0))
 	sprite = Fx.sprite("enemies/cloud_ride.svg")
 	add_child(sprite)
 	_body = Fx.sprite("enemies/rider.svg")
@@ -32,7 +32,7 @@ func setup_rider(p_level: Level, pos: Vector2, difficulty: float) -> void:
 	_front = Fx.sprite("enemies/cloud_ride_front.svg")
 	add_child(_front)
 	_t = randf() * 4.0
-	_throw = randf_range(1.2, 2.2)
+	_throw = randf_range(1.8, 2.6)
 
 
 ## Only the creature (the part above the cloud) counts.
@@ -60,7 +60,7 @@ func _physics_process(delta: float) -> void:
 			_fire(p)
 	else:
 		_throw -= delta
-		if _throw <= 0.0 and absf(p.global_position.x - global_position.x) < 520.0 and p.control:
+		if _throw <= 0.0 and absf(p.global_position.x - global_position.x) < 400.0 and p.control:
 			_throw = interval
 			_windup = 0.45
 	_check_player()

@@ -4,7 +4,7 @@ extends Node2D
 ## is filled, and the surface gets a gentle animated wave.
 
 const T := 64
-const WATER := Color(0.22, 0.58, 1.0, 0.32)
+const WATER := Color(0.1, 0.52, 1.0, 0.34)
 const WATER_TOP := Color(0.85, 0.96, 1.0, 0.85)
 const LAVA := Color(1.0, 0.36, 0.08, 0.96)
 const LAVA_TOP := Color(1.0, 0.86, 0.3, 1.0)

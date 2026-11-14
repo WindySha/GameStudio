@@ -121,8 +121,8 @@ func _ready() -> void:
 	_banner = UI.label("", 50, Color.WHITE, 16)
 	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner.offset_top = 158
-	_banner.offset_bottom = 230
+	_banner.offset_top = 184
+	_banner.offset_bottom = 256
 	_banner.modulate.a = 0.0
 	add_child(_banner)
 
