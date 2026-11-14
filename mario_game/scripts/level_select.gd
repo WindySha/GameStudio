@@ -1,0 +1,184 @@
+extends Node2D
+## Level list: one page per world, five levels on each.
+
+const WORLD_COLORS: Array[Color] = [UI.GREEN, UI.ORANGE, UI.BLUE, UI.PURPLE, UI.PINK]
+
+var _world := 0
+var _scene: Node2D
+var _background: Background
+var _stage: Diorama
+var _panda: PandaRig
+var _world_title: Label
+var _row: HBoxContainer
+var _dots: HBoxContainer
+var _prev: Button
+var _next: Button
+
+
+func _ready() -> void:
+	Audio.play_music("menu")
+	_world = clampi(Game.select_world, 0, Game.world_count() - 1)
+	_scene = Node2D.new()
+	add_child(_scene)
+
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var ui := Control.new()
+	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+
+	var back := UI.icon_button("back", UI.ORANGE, 76)
+	back.position = Vector2(22, 18)
+	back.pressed.connect(Game.goto_menu)
+	ui.add_child(back)
+
+	var tally := HBoxContainer.new()
+	tally.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tally.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tally.position = Vector2(-24, 24)
+	tally.add_theme_constant_override("separation", 6)
+	ui.add_child(tally)
+	tally.add_child(UI.texture_rect("items/gem_1.svg", 46))
+	tally.add_child(UI.label("%d/%d" % [Game.total_gems(), Game.level_count() * 3], 34, Color.WHITE, 10))
+
+	var column := VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 26)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(column)
+	_world_title = UI.label("", 64, Color.WHITE, 18)
+	_world_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_world_title)
+
+	var middle := HBoxContainer.new()
+	middle.alignment = BoxContainer.ALIGNMENT_CENTER
+	middle.add_theme_constant_override("separation", 22)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(middle)
+	_prev = UI.icon_button("left", UI.BLUE, 84)
+	_prev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_prev.pressed.connect(func() -> void: _show_world(_world - 1))
+	middle.add_child(_prev)
+	_row = HBoxContainer.new()
+	_row.add_theme_constant_override("separation", 18)
+	middle.add_child(_row)
+	_next = UI.icon_button("right", UI.BLUE, 84)
+	_next.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_next.pressed.connect(func() -> void: _show_world(_world + 1))
+	middle.add_child(_next)
+
+	_dots = HBoxContainer.new()
+	_dots.alignment = BoxContainer.ALIGNMENT_CENTER
+	_dots.add_theme_constant_override("separation", 14)
+	column.add_child(_dots)
+
+	get_viewport().size_changed.connect(_layout)
+	_show_world(_world)
+
+
+func _layout() -> void:
+	_scene.position.y = get_viewport_rect().size.y - 720.0
+
+
+func _show_world(world: int) -> void:
+	_world = clampi(world, 0, Game.world_count() - 1)
+	Game.select_world = _world
+	if _background:
+		_background.queue_free()
+		_stage.queue_free()
+	_background = Background.new()
+	_scene.add_child(_background)
+	_background.setup(Game.WORLD_THEMES[_world], 720.0, 40.0)
+	_stage = Diorama.new()
+	_scene.add_child(_stage)
+	_stage.setup(Game.WORLD_THEMES[_world], 77 + _world)
+	if _panda == null:
+		_panda = PandaRig.new()
+		_panda.scale = Vector2(1.5, 1.5)
+		_panda.position = Vector2(150, Diorama.GROUND_Y)
+		_scene.add_child(_panda)
+	_scene.move_child(_panda, -1)
+	_layout()
+
+	_world_title.text = "世界 %d · %s" % [_world + 1, Game.WORLD_NAMES[_world]]
+	_prev.disabled = _world == 0
+	_prev.modulate.a = 0.35 if _prev.disabled else 1.0
+	_next.disabled = _world >= Game.world_count() - 1
+	_next.modulate.a = 0.35 if _next.disabled else 1.0
+
+	for child in _row.get_children():
+		child.queue_free()
+	var focus: Button = null
+	for i in Game.LEVELS_PER_WORLD:
+		var level := _world * Game.LEVELS_PER_WORLD + i
+		if level >= Game.level_count():
+			break
+		var button := _level_button(level)
+		_row.add_child(button)
+		if Game.is_unlocked(level):
+			focus = button
+	if focus:
+		focus.grab_focus()
+	elif not _prev.disabled:
+		_prev.grab_focus()
+
+	for child in _dots.get_children():
+		child.queue_free()
+	for i in Game.world_count():
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(22, 22)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#FFD93D") if i == _world else Color(1, 1, 1, 0.45)
+		style.set_corner_radius_all(11)
+		style.set_border_width_all(3)
+		style.border_color = UI.INK
+		dot.add_theme_stylebox_override("panel", style)
+		_dots.add_child(dot)
+
+
+func _level_button(level: int) -> Button:
+	var unlocked := Game.is_unlocked(level)
+	var color := WORLD_COLORS[_world % WORLD_COLORS.size()] if unlocked else UI.GRAY
+	var button := UI.button("", color, "", 30, Vector2(178, 214))
+	button.disabled = not unlocked
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_top = 12
+	box.offset_bottom = -22
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	var number := UI.label(Game.level_label(level), 58, Color.WHITE, 12, color.darkened(0.45))
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(number)
+	if unlocked:
+		var level_name := UI.label(str(LevelData.LEVELS[level].name), 23, Color.WHITE, 6, color.darkened(0.45))
+		level_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(level_name)
+		var gem_row := HBoxContainer.new()
+		gem_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		gem_row.add_theme_constant_override("separation", 2)
+		gem_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(gem_row)
+		var mask := Game.gems_mask(level)
+		for g in 3:
+			gem_row.add_child(UI.texture_rect("items/gem_%d.svg" % g if mask & (1 << g) else "items/gem_empty.svg", 42))
+		button.pressed.connect(func() -> void: Game.start_level(level))
+	else:
+		var lock := UI.texture_rect("ui/icon_lock.svg", 64)
+		lock.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(lock)
+	return button
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		Game.goto_menu()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		Game.goto_menu()

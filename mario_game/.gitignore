@@ -1,0 +1,11 @@
+# Godot import cache (regenerated automatically)
+.godot/
+# Export output (rebuild with tools/export_all.sh)
+build/*
+!build/.gdignore
+# Python
+__pycache__/
+*.pyc
+.DS_Store
+# Claude Code agent worktrees
+.claude/worktrees/
