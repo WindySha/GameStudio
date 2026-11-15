@@ -1,6 +1,8 @@
 # 谜语城堡 · 小侦探密室大逃脱
 
-一款给 **8-9 岁**小朋友玩的**原创**密室逃脱解谜游戏，用 [Godot 4.7](https://github.com/godotengine/godot) 制作，运行在 Android 手机和平板上（横屏）。
+一款给 **8-9 岁**小朋友玩的**原创**密室逃脱解谜游戏，用 [Godot 4.7](https://github.com/godotengine/godot) 制作。主要为 Android 手机和平板设计（横屏），在电脑和浏览器里用鼠标点也一样能玩。
+
+**在线玩：<https://windysha.github.io/GameStudio/RiddleCastle/>**
 
 奇思教授在谜语城堡里造了六间密室，结果把自己也锁在了最里面。小侦探要在机器猫头鹰"咕咕"的陪伴下，一间一间闯过去：到处点一点找线索，把线索拼起来，解开机关，打开房门。
 
@@ -36,6 +38,8 @@
 
 ## 安装
 
+Android、Mac、Linux 的安装包由 GitHub Actions 自动打出来，下载方法见[仓库首页](../README.md#下载安装包)。在自己电脑上打包以后（见下面"重新打包"）：
+
 ```
 adb install -r build/android/RiddleCastle.apk
 ```
@@ -52,6 +56,8 @@ tools/export_android.sh        # 生成 build/android/RiddleCastle.apk
 
 默认用 Godot 本机的调试密钥签名，装到自己的设备上没有问题；要上架应用商店，先设置
 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD` 三个环境变量再运行脚本。
+
+Android、macOS、Linux、Web 四个平台一起打，用仓库根目录的 `ci/export.sh riddle_castle RiddleCastle dist`（GitHub Actions 用的就是它）。
 
 ## 检查
 

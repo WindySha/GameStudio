@@ -5,7 +5,9 @@
 
 玩法是经典的"跑、跳、踩怪、收集"，加上变大、丢汤圆、滑翔、游泳、坐云飞行；角色、美术、音乐和关卡全部是为这个项目原创的（全部由 `tools/` 里的脚本生成，没有使用任何现成游戏的素材）。
 
-> 这是 2.0 版（`main` 分支）。只有 5 个世界 25 关的 1.0 版保留在标签 `v1.0`；给 3-4 岁孩子的"宝宝版"在 `toddler` 分支。下面的截图还是 1.0 版的画面。
+**在线玩：<https://windysha.github.io/GameStudio/PandaAdventure/>**（电脑、手机、平板的浏览器都可以）
+
+> 这是 2.0 版。下面的截图还是 1.0 版的画面。
 
 ![主菜单](docs/shot_menu.png)
 
@@ -73,7 +75,11 @@
 
 ## 运行
 
-### 直接玩（已经打好包，在 `build/` 里）
+### 直接玩
+
+最省事的是在线玩（上面的链接）。Android、Mac、Linux 的安装包由 GitHub Actions 自动打出来，下载方法见[仓库首页](../README.md#下载安装包)。
+
+在自己电脑上打包以后（见下面"重新打包"），`build/` 里是：
 
 | 平台 | 文件 | 怎么打开 |
 | --- | --- | --- |
@@ -94,6 +100,7 @@
 ```
 
 会重新生成上面三个平台的文件，需要 Godot 4.7 并安装了导出模板；Android 还需要 Android SDK 和 Java 17（在 Godot 的编辑器设置里配置）。
+连 Linux 版一起打，用仓库根目录的 `ci/export.sh mario_game PandaAdventure dist`（GitHub Actions 用的就是它）。
 用自己的密钥给 APK 签名：运行前设置 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER`、`GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` 三个环境变量。
 
 ## 想自己改一改
@@ -134,7 +141,7 @@ godot --headless --fixed-fps 60 --path . -- --selftest --no-save
 
 ```
 project.godot        工程配置（横屏、1280×720 基准分辨率、兼容渲染器）
-export_presets.cfg   Web / macOS / Android 三个导出预设
+export_presets.cfg   Web / macOS / Android / Linux 四个导出预设
 scenes/              主菜单、选关、关卡、结局 四个场景
 scripts/
   autoload/game.gd   全局状态：存档、按键绑定、转场

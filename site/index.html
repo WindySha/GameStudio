@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameStudio · 给孩子做的小游戏</title>
+<meta name="description" content="两款给孩子做的原创小游戏，打开网页就能玩：熊猫汤圆大冒险（横版闯关）和谜语城堡（密室逃脱解谜）。">
+<link rel="icon" href="PandaAdventure/index.icon.png">
+<style>
+	:root {
+		--paper: #fbf6ea;
+		--card: #ffffff;
+		--ink: #2b2540;
+		--soft: #6a6480;
+		--line: #e6dcc6;
+		--green: #35b46a;
+		--green-dark: #23874c;
+		--gold: #ffc93c;
+		--gold-dark: #d99a0b;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		background: var(--paper);
+		color: var(--ink);
+		font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+			"Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+		-webkit-text-size-adjust: 100%;
+	}
+	main { max-width: 1040px; margin: 0 auto; padding: 44px 20px 32px; }
+	header { text-align: center; margin-bottom: 34px; }
+	h1 { margin: 0; font-size: 40px; line-height: 1.25; letter-spacing: 1px; }
+	header p { margin: 10px 0 0; color: var(--soft); }
+	.games { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 26px; }
+	.game {
+		display: flex;
+		flex-direction: column;
+		background: var(--card);
+		border: 3px solid var(--ink);
+		border-radius: 22px;
+		overflow: hidden;
+		box-shadow: 0 7px 0 var(--ink);
+	}
+	.game img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 3px solid var(--ink); background: #ddd; }
+	.body { display: flex; flex-direction: column; flex: 1; padding: 20px 22px 24px; }
+	h2 { margin: 0; font-size: 27px; line-height: 1.3; }
+	.tags { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+	.tags li { padding: 1px 12px; border: 2px solid var(--line); border-radius: 999px; font-size: 14px; color: var(--soft); }
+	.body p { margin: 14px 0 0; }
+	.play {
+		margin-top: auto;
+		display: block;
+		text-align: center;
+		padding: 13px 16px;
+		border: 3px solid var(--ink);
+		border-radius: 16px;
+		font-size: 22px;
+		font-weight: 700;
+		color: var(--ink);
+		text-decoration: none;
+		box-shadow: 0 5px 0 var(--ink);
+	}
+	.body p:last-of-type { margin-bottom: 22px; }
+	.play:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+	.play:focus-visible { outline: 4px solid #5b8def; outline-offset: 3px; }
+	.panda .play { background: var(--green); color: #fff; }
+	.panda .play:hover { background: var(--green-dark); }
+	.riddle .play { background: var(--gold); }
+	.riddle .play:hover { background: var(--gold-dark); }
+	.notes { margin: 40px auto 0; max-width: 760px; padding: 0 4px; color: var(--soft); font-size: 15.5px; }
+	.notes li { margin: 4px 0; }
+	footer { margin-top: 30px; text-align: center; color: var(--soft); font-size: 15px; }
+	a { color: #2f6fd6; }
+	@media (max-width: 520px) {
+		main { padding-top: 28px; }
+		h1 { font-size: 31px; }
+		h2 { font-size: 24px; }
+	}
+</style>
+</head>
+<body>
+<main>
+	<header>
+		<h1>GameStudio</h1>
+		<p>给孩子做的原创小游戏，打开网页就能玩</p>
+	</header>
+
+	<div class="games">
+		<article class="game panda">
+			<img src="img/panda.png" width="1280" height="720" alt="熊猫汤圆大冒险的主菜单：小熊猫站在草地上">
+			<div class="body">
+				<h2>熊猫汤圆大冒险</h2>
+				<ul class="tags"><li>7 岁左右</li><li>横版闯关</li><li>20 个世界 · 100 关</li></ul>
+				<p>天上的星星掉到了地上。小熊猫"汤圆"要穿过草原、海滩、沙漠、海底、火山，打败每个世界的大王，把星星找回来。</p>
+				<p>键盘：方向键移动，空格跳。手机和平板：点屏幕上的按钮。</p>
+				<a class="play" href="PandaAdventure/">开始玩</a>
+			</div>
+		</article>
+
+		<article class="game riddle">
+			<img src="img/riddle.png" width="1280" height="720" alt="谜语城堡的标题画面：月夜里的城堡和机器猫头鹰">
+			<div class="body">
+				<h2>谜语城堡</h2>
+				<ul class="tags"><li>8-9 岁</li><li>密室逃脱</li><li>6 间密室 · 23 种谜题</li></ul>
+				<p>奇思教授把自己锁在了城堡最里面。小侦探要在机器猫头鹰"咕咕"的陪伴下找线索、解机关，一间一间闯过去。</p>
+				<p>全部用鼠标或手指点。卡住了可以点小灯泡要提示。</p>
+				<a class="play" href="RiddleCastle/">开始玩</a>
+			</div>
+		</article>
+	</div>
+
+	<ul class="notes">
+		<li>第一次打开要下载十几兆的游戏文件，请等进度条走完。</li>
+		<li>手机和平板请把屏幕横过来玩。</li>
+		<li>进度保存在这台设备的浏览器里，换一台设备要重新开始。</li>
+		<li>想装到 Android 手机、Mac 或 Linux 电脑上玩，安装包和源码都在
+			<a href="https://github.com/WindySha/GameStudio">GitHub 仓库</a>里。</li>
+	</ul>
+
+	<footer>用 <a href="https://godotengine.org/">Godot</a> 制作</footer>
+</main>
+</body>
+</html>

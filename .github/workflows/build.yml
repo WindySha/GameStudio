@@ -1,0 +1,124 @@
+name: Build
+
+# Every push to main: package both games for Android, macOS, Linux and Web (the packages
+# are attached to the run as artifacts) and publish the Web versions on GitHub Pages.
+# Pull requests and manual runs build the packages too, but do not publish.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2-stable
+
+jobs:
+  build:
+    name: ${{ matrix.title }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - game: mario_game
+            name: PandaAdventure
+            title: 熊猫汤圆大冒险
+          - game: riddle_castle
+            name: RiddleCastle
+            title: 谜语城堡
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot and export templates
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-android-linux-macos-web
+
+      - name: Install Godot
+        run: ci/install_godot.sh
+
+      - name: Export ${{ matrix.name }}
+        env:
+          # Optional repository secrets: your own Android signing key (see README).
+          # Without them the APK is signed with the public debug key ci/debug.keystore.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: ci/export.sh "${{ matrix.game }}" "${{ matrix.name }}" dist
+
+      # archive: false uploads the file as it is; the artifact is named after the file.
+      - name: Upload Android package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ matrix.name }}-android.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ matrix.name }}-macos.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ matrix.name }}-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Web package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-web
+          path: dist/web/${{ matrix.name }}/
+          if-no-files-found: error
+
+  pages:
+    name: GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the Web packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*-web"
+          path: web
+
+      - name: Assemble the site
+        run: ci/make_site.sh web _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5

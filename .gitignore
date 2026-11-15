@@ -1,0 +1,4 @@
+# Output of ci/export.sh and ci/make_site.sh
+dist/
+_site/
+.DS_Store
