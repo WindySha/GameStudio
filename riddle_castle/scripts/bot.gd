@@ -1,0 +1,229 @@
+extends Node
+## Headless checks (never part of normal play):
+##   godot --headless --path . -- --selftest --no-save     rule checks of every puzzle + font coverage
+##   godot --headless --path . -- --autoplay --no-save     plays every room start to finish
+##   add "--room N" to --autoplay to play just one room
+##   --demo     (with --autoplay) solve every puzzle with the owl's demonstration instead
+##   --resume   leave and re-enter every room at every step (save / restore check)
+##   --fuzz     random taps everywhere: nothing may crash
+## Exit code 0 = everything passed.
+
+const Art = preload("res://scripts/art.gd")
+
+var main: Control
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	var failures: Array = []
+	if Game.args.has("--demo"):
+		Engine.time_scale = 20.0
+	if Game.args.has("--selftest"):
+		failures.append_array(_selftest())
+	if Game.args.has("--autoplay"):
+		failures.append_array(await _autoplay())
+	if Game.args.has("--resume"):
+		failures.append_array(await _resume_test())
+	if Game.args.has("--fuzz"):
+		failures.append_array(await _fuzz())
+	if failures.is_empty():
+		print("ALL OK")
+	else:
+		for line in failures:
+			print("FAIL: ", line)
+	get_tree().quit(0 if failures.is_empty() else 1)
+
+
+func _autoplay() -> Array:
+	var failures: Array = []
+	var only := int(Game.arg_value("--room")) if Game.arg_value("--room") != "" else 0
+	for info in Game.ROOMS:
+		if only > 0 and info.id != only:
+			continue
+		if not ResourceLoader.exists(info.script):
+			failures.append("room %d: script missing" % info.id)
+			continue
+		Game.room_data(info.id).state = {}
+		main.show_room(info.id)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var screen: Control = main.screen
+		var room: Node2D = screen.room
+		var steps: Array = room.walkthrough()
+		screen.bot_demo = Game.args.has("--demo")
+		var error: String = await screen.bot_run(steps)
+		if error != "":
+			failures.append("room %d: %s" % [info.id, error])
+		elif not screen.escaped:
+			failures.append("room %d: walkthrough finished but the room is not escaped" % info.id)
+		else:
+			var open_hints := 0
+			for step in room.hints():
+				if not step.done:
+					open_hints += 1
+			if open_hints > 0:
+				failures.append("room %d: %d hint steps are still not done after escaping" % [info.id, open_hints])
+			if not room.inv.is_empty():
+				failures.append("room %d: items left over at the end: %s" % [info.id, str(room.inv)])
+			print("room %d escaped in %d steps, clues %s" % [info.id, steps.size(), str(room.clues)])
+	return failures
+
+
+## Leaves each room at every possible moment, restores it from the save data (through
+## real JSON, as the save file does) and checks that it can still be finished.
+func _resume_test() -> Array:
+	var failures: Array = []
+	var runs := 0
+	for info in Game.ROOMS:
+		var probe: Node2D = load(info.script).new()
+		var steps: Array = probe.walkthrough()
+		probe.free()
+		for cut in range(1, steps.size()):
+			if steps[cut][0] == "solve":
+				continue
+			Game.room_data(info.id).state = {}
+			Game.room_data(info.id).cleared = false
+			main.show_room(info.id)
+			await get_tree().process_frame
+			var error: String = await main.screen.bot_run(steps.slice(0, cut))
+			if error == "":
+				var state: Variant = JSON.parse_string(JSON.stringify(Game.room_data(info.id).state))
+				Game.room_data(info.id).state = state
+				main.show_room(info.id)
+				await get_tree().process_frame
+				await get_tree().process_frame
+				error = await main.screen.bot_run(steps.slice(cut))
+				if error == "" and not main.screen.escaped:
+					error = "not escaped"
+			if error != "":
+				failures.append("room %d, resumed after step %d: %s" % [info.id, cut, error])
+			runs += 1
+	print("resume test: %d save-and-return runs" % runs)
+	return failures
+
+
+## Taps things in a random order, with random items, pressing random puzzle zones and
+## asking for hints. Nothing may crash (watch the output for SCRIPT ERROR) and the
+## inventory must never overflow.
+func _fuzz() -> Array:
+	var failures: Array = []
+	var rng := RandomNumberGenerator.new()
+	for info in Game.ROOMS:
+		rng.seed = 1000 + info.id
+		Game.room_data(info.id).state = {}
+		main.show_room(info.id)
+		await get_tree().process_frame
+		var screen: Control = main.screen
+		screen.fast = true
+		var taps := 0
+		for i in 400:
+			if screen.escaped:
+				break
+			var room: Node2D = screen.room
+			if screen._overlay.get_child_count() > 0:
+				screen._close_overlay()
+			if screen.puzzle != null:
+				var pz: Control = screen.puzzle
+				await get_tree().process_frame
+				for k in rng.randi_range(0, 12):
+					if not is_instance_valid(pz) or pz.done or pz.zones.is_empty():
+						break
+					pz.press(pz.zones[rng.randi_range(0, pz.zones.size() - 1)][1])
+					await get_tree().process_frame
+				if rng.randf() < 0.2:
+					screen.give_hint()
+				if is_instance_valid(pz) and not pz.is_queued_for_deletion():
+					pz.close()
+				await get_tree().process_frame
+				continue
+			var enabled: Array = room.spots.filter(func(spot: Dictionary) -> bool: return room.spot_enabled(spot))
+			var spot: Dictionary = enabled[rng.randi_range(0, enabled.size() - 1)]
+			var point: Vector2 = screen._bot_point(spot.id)
+			if point == Vector2.INF:
+				continue
+			if not room.inv.is_empty() and rng.randf() < 0.6:
+				screen.selected = room.inv[rng.randi_range(0, room.inv.size() - 1)]
+			if rng.randf() < 0.05:
+				screen.give_hint()
+			screen._stage_tap(point + screen._origin)
+			taps += 1
+			if room.inv.size() > 5:
+				failures.append("room %d: more than 5 items carried: %s" % [info.id, str(room.inv)])
+				break
+			await get_tree().process_frame
+		print("fuzz room %d: %d taps, escaped=%s, flags=%d, items=%s" % [info.id, taps, str(screen.escaped), screen.room.st.size(), str(screen.room.inv)])
+	return failures
+
+
+func _selftest() -> Array:
+	var failures: Array = []
+	var only := int(Game.arg_value("--room")) if Game.arg_value("--room") != "" else 0
+	var files := _scripts("res://scripts")
+	if only > 0:
+		# just this room and the puzzle scripts it mentions
+		var room_path: String = Game.room_info(only).script
+		var source := FileAccess.get_file_as_string(room_path)
+		files = files.filter(func(path: String) -> bool:
+			return path == room_path or (path.contains("/puzzles/") and source.contains(path)))
+	# 1. every Chinese character and symbol used in the scripts exists in the game fonts
+	var missing := {}
+	for path in files:
+		var text := FileAccess.get_file_as_string(path)
+		for i in text.length():
+			var code := text.unicode_at(i)
+			if code > 126 and not Art.CJK.has_char(code) and not ThemeDB.fallback_font.has_char(code):
+				missing[text[i]] = path.get_file()
+	if not missing.is_empty():
+		failures.append("characters missing from the font: %s" % str(missing))
+	# 2. static rule checks supplied by puzzles and rooms (static func selftest() -> Array)
+	for path in files:
+		if not (path.contains("/puzzles/") or path.contains("/rooms/")):
+			continue
+		var script: Script = load(path)
+		if script == null:
+			failures.append("%s does not load" % path)
+			continue
+		for method in script.get_script_method_list():
+			if method.name == "selftest":
+				for line in script.call("selftest"):
+					failures.append("%s: %s" % [path.get_file(), line])
+				print("selftest ran: ", path.get_file())
+	# 3. every room has usable hints and a walkthrough
+	for info in Game.ROOMS:
+		if only > 0 and info.id != only:
+			continue
+		if not ResourceLoader.exists(info.script):
+			failures.append("room %d: script missing" % info.id)
+			continue
+		var room: Node2D = load(info.script).new()
+		room.setup()
+		var items: Dictionary = room.room_items()
+		for step in room.walkthrough():
+			if step[0] == "use" and not items.has(step[1]):
+				failures.append("room %d: walkthrough uses unknown item %s" % [info.id, step[1]])
+			if step[0] in ["tap", "use"] and room.spot_rect(step[step.size() - 1]).size.x <= 0.0:
+				failures.append("room %d: walkthrough taps unknown hotspot %s" % [info.id, step[step.size() - 1]])
+		for step in room.hints():
+			if step.tips.is_empty():
+				failures.append("room %d: a hint step has no tips" % info.id)
+			if step.has("spot") and room.spot_rect(step.spot).size.x <= 0.0:
+				failures.append("room %d: hint points at unknown hotspot %s" % [info.id, step.spot])
+		for spot in room.spots:
+			var r: Rect2 = spot.rect
+			if r.position.x < 100 or r.end.x > 1180 or r.position.y < 10 or r.end.y > 690:
+				failures.append("room %d: hotspot %s reaches outside the safe area" % [info.id, spot.id])
+		for clue in room.room_clues():
+			if str(room.room_clues()[clue]) == "":
+				failures.append("room %d: clue %s has no title" % [info.id, clue])
+		room.free()
+	return failures
+
+
+func _scripts(dir: String) -> Array:
+	var found: Array = []
+	for file in DirAccess.get_files_at(dir):
+		if file.ends_with(".gd"):
+			found.append(dir + "/" + file)
+	for sub in DirAccess.get_directories_at(dir):
+		found.append_array(_scripts(dir + "/" + sub))
+	return found
