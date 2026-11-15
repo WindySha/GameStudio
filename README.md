@@ -29,6 +29,8 @@
 | `PandaAdventure-linux-x86_64.tar.gz`<br>`RiddleCastle-linux-x86_64.tar.gz` | Linux（x86_64） | `tar -xzf 文件名.tar.gz`，然后运行里面的 `.x86_64` 文件 |
 | `PandaAdventure-web`<br>`RiddleCastle-web` | 网页 | 和 GitHub Pages 上的是同一份。解压后整个目录放到任意静态网站上即可（要通过网页服务器打开，直接双击 `index.html` 不行） |
 
+前三种在网页上点一下，下载到的就是文件本身（`.apk`、`.zip`、`.tar.gz`），不会再包一层压缩包。请在网页上下载：目前的 `gh run download` 会把它们当压缩包解开。
+
 **关于 Android 签名**：自动打出的 APK 用仓库里公开的调试密钥 `ci/debug.keystore` 签名，每次都一样，所以新包可以直接覆盖安装旧包、存档不丢；
 但它和在自己电脑上用 Godot 打出的包签名不同，两种包不能互相覆盖，要先卸载（存档会丢）。这种包也不能上架应用商店。
 想用自己的密钥，给仓库加三个 secret 就行（Settings → Secrets and variables → Actions，或者用命令行）：
