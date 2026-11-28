@@ -586,6 +586,14 @@ def icon_shapes(name, c=WHITE, sw=9):
                 path("M 26 22 L 18 22 C 10 22 10 42 28 46", None, c, 7),
                 path("M 70 22 L 78 22 C 86 22 86 42 68 46", None, c, 7),
                 rect(43, 56, 10, 16, 2, c), rect(30, 70, 36, 8, 3, c), rect(24, 76, 48, 10, 4, c)]
+    if name == "settings":
+        teeth = [group([rect(41, 6, 14, 18, 4, c)], transform="rotate(%d 48 48)" % (i * 45)) for i in range(8)]
+        return teeth + [circle(48, 48, 26, None, c, 13), circle(48, 48, 7, c)]
+    if name == "joystick":
+        return [ellipse(48, 78, 34, 11, c), rect(42, 38, 12, 40, 5, c), circle(48, 28, 18, c)]
+    if name == "buttons":
+        return [circle(25, 48, 21, None, c, 7), circle(71, 48, 21, None, c, 7),
+                path("M 29 37 L 19 48 L 29 59", None, c, 7), path("M 67 37 L 77 48 L 67 59", None, c, 7)]
     if name == "clock":
         return [circle(48, 56, 30, None, c, sw), rect(38, 6, 20, 9, 4, c), rect(44, 12, 8, 12, 2, c),
                 group([rect(70, 18, 14, 8, 3, c)], transform="rotate(45 77 22)"),
@@ -593,8 +601,27 @@ def icon_shapes(name, c=WHITE, sw=9):
     raise KeyError(name)
 
 
+def gen_controls():
+    """On-screen joystick for phones: a ring (same look as the touch buttons) and the knob."""
+    s = Svg(300, 300)
+    s.add(circle(150, 150, 138, "#1B2A4A", op=0.18))
+    s.add(circle(150, 150, 138, WHITE, op=0.16))
+    s.add(circle(150, 150, 138, None, WHITE, 8, op=0.8))
+    s.add(circle(150, 150, 70, None, WHITE, 4, op=0.35))
+    for a in (0, 90, 180, 270):
+        s.add(group([path("M 138 34 L 150 20 L 162 34", None, WHITE, 8, op=0.85)], transform="rotate(%d 150 150)" % a))
+    save(s, "ui/joy_base.svg")
+    s = Svg(160, 160)
+    s.add(circle(80, 84, 66, "#1B2A4A", op=0.22))
+    s.add(circle(80, 78, 64, s.rad([(0, WHITE), (0.55, "#FFE3B8"), (1, "#FFA63B")], 0.38, 0.32, 0.75), WHITE, 7))
+    s.add(circle(80, 78, 40, None, "#FFFFFF", 4, op=0.55))
+    s.add(ellipse(60, 52, 20, 11, WHITE, op=0.8, rot=-30))
+    save(s, "ui/joy_knob.svg")
+
+
 def gen_ui():
-    for n in ("robot", "shop", "trophy", "clock"):
+    gen_controls()
+    for n in ("robot", "shop", "trophy", "clock", "settings", "joystick", "buttons"):
         s = Svg(96, 96)
         s.add(icon_shapes(n))
         save(s, "ui/icon_%s.svg" % n)

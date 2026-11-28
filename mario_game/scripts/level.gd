@@ -481,6 +481,8 @@ func _add_pickup(kind: Item.Kind, texture: String, x: int, y: int, index: int) -
 ## Sign texts can mention the controls; the wording depends on the device.
 func _hint_text(text: String) -> String:
 	var touch := Game.is_touch()
+	if touch and Game.controls_mode() == "stick":
+		text = text.replace("按 [移动]", "拖动左下角的圆球").replace("[移动]", "左下角的摇杆")
 	return text.replace("[移动]", "左下角的方向按钮" if touch else "键盘上的左右方向键") \
 			.replace("[跳]", "右下角的跳跃按钮" if touch else "空格键") \
 			.replace("[发射]", "汤圆按钮" if touch else "X 键")

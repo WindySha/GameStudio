@@ -6,6 +6,7 @@ extends Node
 ##   --shot=out.png   save a screenshot after a moment and quit  (--frames=N to wait longer)
 ##   --pause / --win  open the pause menu / jump straight to the level-complete panel
 ##   --touch          show the on-screen touch buttons on a desktop
+##   --settings       open the settings panel on the title screen
 ##   --autoplay       let a simple bot play every level and report (see scripts/bot.gd)
 ##   --robot          call the helper robot at the start of every level and report
 ##   --robot-block    always offer the robot block

@@ -10,6 +10,8 @@ var _balloon: Node2D
 var _t := 0.0
 var _music: Button
 var _sound: Button
+var _gear: Button
+var _settings: SettingsPanel
 
 
 func _ready() -> void:
@@ -86,12 +88,15 @@ func _ready() -> void:
 	column.add_child(pick)
 	start.grab_focus()
 
-	# Corner buttons: music / sound / fullscreen.
+	# Corner buttons: settings / music / sound / fullscreen.
 	var corner := HBoxContainer.new()
 	corner.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	corner.position = Vector2(22, 18)
 	corner.add_theme_constant_override("separation", 14)
 	ui.add_child(corner)
+	_gear = UI.icon_button("settings", UI.ORANGE, 70)
+	_gear.pressed.connect(_open_settings)
+	corner.add_child(_gear)
 	_music = UI.icon_button("music_on" if Game.save.music else "music_off", UI.PURPLE, 70)
 	_music.pressed.connect(func() -> void: UI.set_icon(_music, "music_on" if Game.toggle_music() else "music_off"))
 	corner.add_child(_music)
@@ -120,6 +125,20 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+	if Game.debug.has("settings"):
+		_open_settings.call_deferred()
+
+
+func _open_settings() -> void:
+	if _settings:
+		return
+	_settings = SettingsPanel.new()
+	_settings.closed.connect(func() -> void:
+		_settings = null
+		UI.set_icon(_music, "music_on" if Game.save.music else "music_off")
+		UI.set_icon(_sound, "sound_on" if Game.save.sfx else "sound_off")
+		_gear.grab_focus())
+	add_child(_settings)
 
 
 func _layout() -> void:
@@ -143,4 +162,8 @@ func _toggle_fullscreen() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		get_tree().quit()
+		if _settings:
+			_settings.queue_free()
+			_settings = null
+		else:
+			get_tree().quit()

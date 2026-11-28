@@ -45,13 +45,15 @@ var current_level := 0
 var select_world := 0
 var save := {"version": 3, "unlocked": 1, "levels": {}, "music": true, "sfx": true,
 		"items": {"big": 0, "shoot": 0, "glide": 0, "rocket": 0, "ice": 0, "candy": 0, "magnet": 0},
-		"coins": 0, "fails": {}}
+		"coins": 0, "fails": {}, "controls": "stick"}
 ## The power-up the panda carries from one level into the next (not saved).
 var carry_power := 0
 ## Developer switches parsed from the command line (after `--`); empty in normal play.
 var debug := {}
 
 signal items_changed
+## The touch controls were switched between the joystick and the arrow buttons.
+signal controls_changed
 
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
@@ -345,6 +347,18 @@ func toggle_music() -> bool:
 	write_save()
 	Audio.refresh_music()
 	return save.music
+
+
+## How the panda is moved on a touch screen: "stick" (drag the ball inside the
+## ring, the default) or "buttons" (the two arrow buttons of earlier versions).
+func controls_mode() -> String:
+	return "buttons" if str(save.get("controls", "stick")) == "buttons" else "stick"
+
+
+func set_controls(mode: String) -> void:
+	save.controls = "buttons" if mode == "buttons" else "stick"
+	write_save()
+	controls_changed.emit()
 
 
 func toggle_sfx() -> bool:

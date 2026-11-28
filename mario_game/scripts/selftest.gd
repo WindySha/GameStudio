@@ -7,8 +7,8 @@ extends Node
 ## It loads a few levels, puts the panda in the right spot and checks that the
 ## power-ups, bricks, rice balls, clouds, water, lava, bosses and bonus chests,
 ## the newer gadgets (rocket boots, snowballs, candy, magnet, surprise blocks,
-## cannons, fans), flying and chase stages, the star shop and the helper robot
-## do what they should. Prints one line per check and exits with 1 on failure.
+## cannons, fans), flying and chase stages, the star shop, the helper robot and
+## the touch joystick do what they should. Prints one line per check and exits with 1 on failure.
 
 const T := 64
 
@@ -218,7 +218,11 @@ func _run() -> void:
 	var ember := _find("u")
 	_check("lava level has embers", ember.x >= 0)
 	await _wait(0.5)
-	var safe := _p.global_position
+	for e in _level.enemies:
+		if e is Ember:
+			e.process_mode = Node.PROCESS_MODE_DISABLED      # their leaps are random: keep them out of this check
+			e.hide()
+	var safe := _level._safe
 	_p.teleport(Vector2(ember.x * T + 32.0, _level.liquid_y - 20.0))
 	await _wait(0.5)
 	_check("lava costs a heart and puts the panda back", _p.hearts == 2 and _p.global_position.distance_to(safe) < 200.0,
@@ -421,3 +425,37 @@ func _new_things() -> void:
 	Game.complete_level(12, 1, 9, false, 9999.0)
 	_check("finishing it yourself clears the mark and the tries", not Game.is_robot_cleared(12) and Game.fails(12) == 0)
 	Game.save = keep
+
+	# --- touch screens: the joystick moves the panda; the settings bring back the arrow buttons
+	Game.debug["touch"] = "1"
+	Game.save.controls = "stick"
+	await _load(0)
+	var tc: TouchControls = _level._touch
+	_check("phones get the joystick by default", tc.visible and tc._stick.visible and not tc._left.visible)
+	_p.bot_input = null
+	var x0 := _p.global_position.x
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = tc._home
+	get_tree().root.push_input(press, true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = tc._home + Vector2(130, -10)
+	get_tree().root.push_input(drag, true)
+	await _wait(1.0)
+	_check("dragging the ball to the right walks right", _p.global_position.x > x0 + 150.0,
+			"%.0f px" % (_p.global_position.x - x0))
+	var lift := InputEventScreenTouch.new()
+	lift.index = 0
+	lift.pressed = false
+	lift.position = drag.position
+	get_tree().root.push_input(lift, true)
+	await _wait(0.4)
+	var x1 := _p.global_position.x
+	await _wait(0.5)
+	_check("letting go of the ball stops", absf(_p.global_position.x - x1) < 12.0, "%.0f px" % (_p.global_position.x - x1))
+	Game.set_controls("buttons")
+	_check("the settings switch back to the arrow buttons", tc._left.visible and not tc._stick.visible)
+	Game.set_controls("stick")
+	Game.debug.erase("touch")
