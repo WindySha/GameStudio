@@ -7,6 +7,7 @@ const MUSIC_DIR := "res://assets/audio/music/"
 const SFX_NAMES: Array[String] = [
 	"jump", "jump2", "star", "gem", "heart", "stomp", "hurt", "fall", "spring",
 	"checkpoint", "crumble", "click", "whoosh", "win", "victory",
+	"power", "bonk", "boom", "zap", "robot", "freeze", "rocket", "coin",
 ]
 const MUSIC_DB := -9.0
 ## Effects are mixed a little below full scale so several at once (plus music) don't clip.

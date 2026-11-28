@@ -17,7 +17,7 @@ func setup_flyer(p_level: Level, theme: String, is_vertical: bool) -> void:
 	z_index = 3
 	half_width = 24.0
 	height = 40.0
-	travel = 104.0 if vertical else 150.0
+	travel = (104.0 if vertical else 150.0) * (1.0 + Game.world_of(Game.current_level) * 0.012)
 	period = 3.6 if vertical else 4.6
 	var is_bat := theme in ["night", "cave", "swamp", "castle", "space"]
 	for side: int in [-1, 1]:
@@ -48,9 +48,9 @@ func center() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
-	if dead or not level.is_awake(origin.x):
+	if dead or not level.is_awake(origin.x) or _tick_frozen(delta):
 		return
-	_t += delta
+	_t += delta * speed_scale()
 	var a := _t * TAU / period
 	if vertical:
 		global_position = origin + Vector2(0, sin(a) * travel)

@@ -5,8 +5,9 @@ extends Enemy
 ##
 ## There are twenty of them, one tier per world, and every tier adds something:
 ##   1-2   hops towards the panda (tier 2 a little faster)
-##   3+    also spits goo balls              4+   landings send out shock waves
-##   6+    calls slimes to help              7+   charges across the arena
+##   3+    also spits goo balls, and landings send out shock waves
+##   5+    calls creatures to help           6+   charges across the arena
+##   11+   spits twice as often              more health and less rest every tier
 ##   20    the final boss: more of everything, and for the last three hits it
 ##         takes to the air in a storm cloud, raining goo, and only comes down
 ##         to rest for a moment.
@@ -40,7 +41,7 @@ var _size := 1.0
 
 
 static func hp_for(p_tier: int) -> int:
-	return 9 if p_tier >= 20 else mini(3 + (p_tier - 1) / 4, 7)
+	return 12 if p_tier >= 20 else mini(3 + (p_tier - 1) / 3, 9)
 
 
 func setup_boss(p_level: Level, p_tier := 1) -> void:
@@ -55,20 +56,20 @@ func setup_boss(p_level: Level, p_tier := 1) -> void:
 	half_width = 74.0 * _size
 	height = 112.0 * _size
 	_base_scale = Vector2(0.5, 0.5) * _size
-	_hop_speed = 150.0 + tier * 6.0
-	_hop_power = -640.0 - tier * 5.0
-	_rest = maxf(0.5, 1.0 - tier * 0.025)
-	_shots = 0 if tier < 3 else (1 if tier < 9 else (2 if tier < 15 else 3))
-	_waves = tier >= 4
+	_hop_speed = 160.0 + tier * 8.0
+	_hop_power = -650.0 - tier * 6.0
+	_rest = maxf(0.35, 0.95 - tier * 0.03)
+	_shots = 0 if tier < 3 else (1 if tier < 8 else (2 if tier < 13 else 3))
+	_waves = tier >= 3
 	_plan = ["hop", "hop"]
 	if _shots > 0:
 		_plan.append("shoot")
 	_plan.append("hop")
-	if tier >= 7:
-		_plan.append("dash")
 	if tier >= 6:
+		_plan.append("dash")
+	if tier >= 5:
 		_plan.append("summon")
-	if tier >= 13:
+	if tier >= 11:
 		_plan.append("shoot")
 	var art := "enemies/boss_%02d.svg" % tier
 	sprite = Fx.sprite(art if ResourceLoader.exists(Fx.SPR + art) else "enemies/boss.svg", true)
@@ -280,7 +281,7 @@ func _call_minions() -> void:
 		var x := _min_x + 30.0 if side < 0 else _max_x - 30.0
 		if absf(x - level.player.global_position.x) < 150.0:
 			continue
-		var minion := level.spawn_walker("slime", Vector2(x, _floor_y))
+		var minion := level.spawn_walker("slime" if tier < 12 or side < 0 else "hopper", Vector2(x, _floor_y))
 		_minions.append(minion)
 		Fx.puff(level.fx_layer, Vector2(x, _floor_y - 20.0), Color(1, 1, 1, 0.9), 10)
 	Audio.play_sfx("spring", -6.0, 0.7)
@@ -307,6 +308,15 @@ func hit_by_bullet() -> bool:
 	if _shield <= 0.0:
 		_damage()
 	return true
+
+
+## Snowballs sting a boss like rice balls do, but cannot freeze it.
+func hit_by_snowball() -> bool:
+	return hit_by_bullet()
+
+
+func knocked_by_candy() -> bool:
+	return false
 
 
 func _damage() -> void:

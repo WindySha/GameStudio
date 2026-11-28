@@ -1,7 +1,8 @@
 class_name Bullet
 extends Node2D
 ## A rice ball (汤圆) thrown by the panda. It hops along the ground and knocks
-## out the first creature it touches.
+## out the first creature it touches. With the ice power it is a snowball that
+## freezes the creature into a block of ice instead.
 
 const T := 64
 const GRAVITY := 1500.0
@@ -11,17 +12,19 @@ const MAX_BOUNCES := 4
 
 var level: Level
 var speed := Vector2.ZERO
+var ice := false
 var _life := LIFE
 var _bounces := 0
 var _sprite: Sprite2D
 
 
-func setup(p_level: Level, pos: Vector2, p_speed: Vector2) -> void:
+func setup(p_level: Level, pos: Vector2, p_speed: Vector2, p_ice := false) -> void:
 	level = p_level
 	position = pos
 	speed = p_speed
+	ice = p_ice
 	z_index = 1
-	_sprite = Fx.sprite("items/bullet.svg")
+	_sprite = Fx.sprite("items/snowball.svg" if ice else "items/bullet.svg")
 	add_child(_sprite)
 	level.bullets += 1
 
@@ -59,11 +62,14 @@ func _physics_process(delta: float) -> void:
 	for e in level.enemies:
 		if not is_instance_valid(e) or e.dead:
 			continue
-		if e.get_rect().grow(9.0).has_point(position) and e.hit_by_bullet():
+		if e.frozen > 0.0:
+			continue
+		if e.get_rect().grow(9.0).has_point(position) and (e.hit_by_snowball() if ice else e.hit_by_bullet()):
 			_pop()
 			return
 
 
 func _pop() -> void:
-	Fx.burst(level.fx_layer, position, "fx/puff.svg", 4, Color(1, 1, 1, 0.9), 90.0, 0.3, 0.3, -20.0)
+	Fx.burst(level.fx_layer, position, "fx/snowflake.svg" if ice else "fx/puff.svg", 4,
+			Color(0.85, 0.95, 1.0, 0.95) if ice else Color(1, 1, 1, 0.9), 90.0, 0.3, 0.3, -20.0)
 	queue_free()

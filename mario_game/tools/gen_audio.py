@@ -21,6 +21,7 @@ Usage:
     python tools/gen_audio.py            # generate every file, then verify
     python tools/gen_audio.py --check    # only verify the files already on disk
     python tools/gen_audio.py -v         # also print mix / composition diagnostics
+    python tools/gen_audio.py --only zap,coin   # write only these effects (no music), then verify
 
 Output (relative to the project root = parent of this script's directory):
     assets/audio/sfx/*.wav     16-bit mono PCM, 32000 Hz
@@ -1106,6 +1107,8 @@ SFX_DUR = {
     "heart": (0.34, 0.46), "stomp": (0.17, 0.24), "hurt": (0.26, 0.35), "fall": (0.44, 0.56),
     "spring": (0.30, 0.40), "checkpoint": (0.52, 0.68), "crumble": (0.34, 0.46),
     "click": (0.06, 0.10), "whoosh": (0.44, 0.56), "win": (2.2, 2.8), "victory": (4.0, 5.0),
+    "power": (0.52, 0.68), "bonk": (0.13, 0.19), "boom": (0.32, 0.44), "zap": (0.26, 0.34),
+    "robot": (0.56, 0.76), "freeze": (0.36, 0.48), "rocket": (0.26, 0.34), "coin": (0.32, 0.44),
 }
 
 
@@ -1361,11 +1364,189 @@ def sfx_victory():
     return finish_sfx(x, 4.95, fin=0.004, fout=0.3)
 
 
+def harm_lim(ph, fpeak, amps, fmax=FMAX, cos=False):
+    """harm() minus every harmonic whose highest instantaneous frequency (k x fpeak)
+    would go above fmax.  cos=True puts the harmonics in cosine phase: same spectrum,
+    but a peakier wave, so steady buzzy tones are not pushed too loud by the SFX
+    peak floor (the caller must fade the start in)."""
+    keep = [a if (k + 1) * fpeak <= fmax else 0.0 for k, a in enumerate(amps)]
+    if not cos:
+        return harm(ph, keep)
+    x = np.zeros_like(ph)
+    for k, a in enumerate(keep):
+        if a:
+            x += a * np.cos((k + 1) * ph)
+    return x
+
+
+def sparkle(tag, dur, t0, t1, count, flo=3200.0, fhi=7000.0, taus=(0.015, 0.05)):
+    """A sprinkle of tiny high sine pings at random times in [t0, t1)."""
+    n, t, _ = _tu(dur)
+    r = rng(tag)
+    x = np.zeros(n)
+    for _ in range(count):
+        s, f, tk, g = r.uniform(t0, t1), r.uniform(flo, fhi), r.uniform(*taus), r.uniform(0.4, 1.0)
+        tt = np.maximum(t - s, 0.0)
+        x += g * np.sin(TAU * f * tt) * np.exp(-tt / tk) * (1.0 - np.exp(-tt / 0.0015))
+    return x
+
+
+def sfx_power():
+    """Power-up: a quick zig-zag climb of soft-square blips through two octaves of
+    C major over a rising glide, landing on a shimmering C7/G6 with sparkles."""
+    dur = 0.6
+    c = Clip(dur)
+    n, t, u = _tu(dur)
+    v = np.clip(t / 0.36, 0.0, 1.0)
+    glide = harm(chirp_phase(523.25 * 4.0 ** v * (1.0 + 0.006 * np.sin(TAU * 9.0 * t))), [1.0, 0.15])
+    c.put(0.0, glide * np.sin(np.pi * np.clip(t / 0.42, 0.0, 1.0)) ** 2, 0.16)
+    blip = [(1, 1.0, None), (2, 0.10, 0.05), (3, 0.26, 0.04), (5, 0.09, 0.025), (7, 0.03, 0.015)]
+    names = ["C5", "G5", "E5", "C6", "G5", "E6", "C6", "G6"]
+    for i, nm in enumerate(names):
+        c.put(0.038 * i, tone(hz(midi(nm)), 0.045, blip, a=0.003, r=0.06, tau=0.09), 0.5 + 0.035 * i)
+    for nm, g in (("C7", 0.55), ("G6", 0.4)):
+        d = ding(hz(midi(nm)), 0.29, 0.11, bright=0.18)
+        tt = np.arange(len(d)) / SR
+        c.put(0.31, d * (1.0 + 0.3 * np.sin(TAU * 15.0 * tt)), g)
+    c.put(0.0, sparkle("power", dur, 0.26, 0.48, 9), 0.13)
+    return finish_sfx(c.buf, dur, fin=0.003, fout=0.08)
+
+
+def sfx_bonk():
+    """Head bump on a surprise block: hollow woody 'bonk' (block modes with a quick
+    pitch drop and a tiny contact tick) topped with a small E6 chime."""
+    dur = 0.16
+    n, t, u = _tu(dur)
+    ph = chirp_phase(400.0 * (1.0 + 0.3 * np.exp(-t / 0.008)))
+    x = 0.7 * np.sin(ph) * np.exp(-t / 0.06)
+    x += 0.7 * np.sin(2.76 * ph + 1.5) * np.exp(-t / 0.035)    # staggered phases: rounder peak
+    x += 0.2 * np.sin(5.40 * ph + 0.7) * np.exp(-t / 0.010)
+    x += 0.12 * band_noise("bonk", n, 900.0, 4000.0) * np.exp(-t / 0.003)
+    c = Clip(dur)
+    c.put(0.0, x)
+    c.put(0.01, ding(hz(midi("E6")), dur, 0.045, bright=0.2), 0.55)
+    return finish_sfx(c.buf, dur, fin=0.0015, fout=0.03)
+
+
+def sfx_boom():
+    """Cannon 'poomf': a round low thump that drops in pitch (softened attack), with a
+    warm puff of air whose brightness slides down - friendly rather than a bang."""
+    dur = 0.38
+    n, t, u = _tu(dur)
+    att = 1.0 - np.exp(-t / 0.005)
+    ph = chirp_phase(85.0 + 120.0 * np.exp(-t / 0.03))
+    # strong 2nd/3rd harmonics (in staggered phase) keep it audible on small speakers
+    thump = (0.6 * np.sin(ph) + 0.7 * np.sin(2 * ph + 1.6) * np.exp(-t / 0.06)
+             + 0.45 * np.sin(3 * ph + 0.8) * np.exp(-t / 0.035)) * np.exp(-t / 0.10) * att
+    fc = 1800.0 * (260.0 / 1800.0) ** (u ** 0.55)
+    puff = np.zeros(n)
+    for i, cf in enumerate(np.geomspace(150.0, 2400.0, 8)):
+        w = np.exp(-0.5 * (np.log2(cf / fc) / 0.6) ** 2)
+        puff += w * band_noise(f"boom{i}", n, cf / 1.3, cf * 1.3, order=2)
+    puff *= (1.0 - np.exp(-t / 0.012)) * np.exp(-t / 0.10)
+    return finish_sfx(thump + 0.8 * puff, dur, fin=0.002, fout=0.1)
+
+
+def sfx_zap():
+    """Little robot laser: a cute descending 'pew' - fast exponential drop from about
+    2.3 kHz with a light soft-square edge and a faint echo."""
+    dur = 0.3
+    n, t, u = _tu(dur)
+    f = 430.0 + 1900.0 * np.exp(-t / 0.055)
+    x = harm_lim(chirp_phase(f), float(f.max()), [1.0, 0.16, 0.22, 0.05], cos=True)
+    x *= (1.0 - np.exp(-t / 0.002)) * np.exp(-t / 0.065)
+    c = Clip(dur)
+    c.put(0.0, x)
+    c.put(0.075, x, 0.22)
+    return finish_sfx(c.buf, dur, fin=0.002, fout=0.06)
+
+
+def sfx_robot():
+    """Cheerful robot chatter 'beep-boop-bip-bweep': four soft-square blips at
+    different pitches, the second bending down and the last gliding up."""
+    dur = 0.62
+    c = Clip(dur)
+    blips = [(0.00, 0.085, "C6", "C6", 0.8), (0.13, 0.12, "G5", "E5", 1.0),
+             (0.30, 0.05, "E6", "E6", 0.75), (0.40, 0.15, "A5", "D6", 0.9)]
+    for t0, ln, a, b, g in blips:
+        n, t, _ = _tu(ln + 0.02)
+        f0, f1 = hz(midi(a)), hz(midi(b))
+        f = f0 * (f1 / f0) ** (np.clip(t / ln, 0.0, 1.0) ** 0.7)
+        x = harm_lim(chirp_phase(f), max(f0, f1), [1.0, 0.08, 0.30, 0.0, 0.12, 0.0, 0.05], cos=True)
+        x *= 0.65 + 0.35 * np.exp(-t / 0.03)                    # tiny pluck at each blip start
+        c.put(t0, fade(x, 0.004, 0.02), g)
+    return finish_sfx(c.buf, dur, fin=0.003, fout=0.04)
+
+
+def sfx_freeze():
+    """Freezing into ice: a light crackle of tiny crystal grains, a quick upward tinkle
+    of glassy pings and a high beating cluster that shimmers out over icy air."""
+    dur = 0.42
+    n, t, u = _tu(dur)
+    r = rng("freeze")
+    genv = np.zeros(n)
+    for k in range(18):
+        t0 = 0.24 * r.random() ** 1.5
+        tt = np.maximum(t - t0, 0.0)
+        genv += (t >= t0) * r.uniform(0.4, 1.0) * (1.0 - t0 / 0.3) * np.exp(-tt / r.uniform(0.002, 0.006))
+    air = band_noise("freeze:air", n, 3500.0, 7000.0) * np.exp(-t / 0.12) * (1.0 - np.exp(-t / 0.02))
+    x = padded_filter(0.28 * band_noise("freeze:crackle", n, 1500.0, 6000.0) * genv + 0.06 * air,
+                      hi=7500.0)
+    c = Clip(dur)
+    for i, nm in enumerate(["E6", "F#6", "B6", "C#7", "E7", "F#7"]):
+        f = hz(midi(nm))
+        nn, tt, _ = _tu(0.25)
+        p = (np.sin(TAU * f * tt) + 0.2 * np.sin(TAU * 2.76 * f * tt) * np.exp(-tt / 0.03)) * np.exp(-tt / 0.07)
+        c.put(0.03 * i, fade(p, 0.002, 0.02), 0.35 + 0.03 * i)
+    nn, tt, _ = _tu(dur - 0.12)
+    shim = sum(g * np.sin(TAU * f * tt + ph0) for f, g, ph0 in
+               ((2637.0, 1.0, 0.0), (2651.0, 0.9, 1.3), (3951.0, 0.45, 0.4), (3968.0, 0.4, 2.1)))
+    c.put(0.12, shim * (1.0 - np.exp(-tt / 0.02)) * np.exp(-tt / 0.13), 0.3)
+    return finish_sfx(c.buf + x, dur, fin=0.002, fout=0.08)
+
+
+def sfx_rocket():
+    """Rocket-boot burst: a quick 'fshhh' - noise through a band that jumps up and then
+    eases down, over a low fluttering rumble and a faint rising jet tone."""
+    dur = 0.3
+    n, t, u = _tu(dur)
+    fc = 600.0 + 2000.0 * (1.0 - np.exp(-t / 0.035)) * (1.0 - 0.45 * u)
+    x = np.zeros(n)
+    for i, cf in enumerate(np.geomspace(250.0, 4500.0, 10)):
+        w = np.exp(-0.5 * (np.log2(cf / fc) / 0.55) ** 2)
+        x += w * band_noise(f"rocket{i}", n, cf / 1.3, cf * 1.3, order=2)
+    x += 0.45 * band_noise("rocket:low", n, 70.0, 380.0) * (1.0 + 0.35 * np.sin(TAU * 31.0 * t))
+    x += 0.2 * harm(chirp_phase(260.0 * 2.0 ** (1.2 * u)), [1.0, 0.3])
+    x *= (1.0 - np.exp(-t / 0.008)) * np.exp(-t / 0.13)
+    return finish_sfx(padded_filter(x, hi=7000.0), dur, fin=0.004, fout=0.06)
+
+
+def sfx_coin():
+    """Shop purchase 'ka-ching': a short 'ka' (metal tick + quick G5 note), then a bright
+    ringing G6 'ching' with bell-like overtones, a gentle shimmer and a few sparkles."""
+    dur = 0.38
+    c = Clip(dur)
+    nt, tt, _ = _tu(0.03)
+    c.put(0.0, band_noise("coin:tick", nt, 1500.0, 6000.0) * np.exp(-tt / 0.004), 0.3)
+    c.put(0.0, ding(hz(midi("G5")), 0.09, 0.03, bright=0.35), 0.65)
+    f = hz(midi("G6"))
+    n, t, _ = _tu(dur - 0.07)
+    ching = (np.sin(TAU * f * t) + 0.6 * np.sin(TAU * f * 1.0035 * t + 0.7)
+             + 0.25 * np.sin(TAU * 2.0 * f * t) * np.exp(-t / 0.06)
+             + 0.22 * np.sin(TAU * 2.76 * f * t) * np.exp(-t / 0.04)
+             + 0.05 * np.sin(TAU * 5.40 * f * t) * np.exp(-t / 0.015))
+    c.put(0.07, ching * (1.0 - np.exp(-t / 0.0015)) * np.exp(-t / 0.13), 0.75)
+    c.put(0.0, sparkle("coin", dur, 0.1, 0.24, 4, flo=4000.0), 0.12)
+    return finish_sfx(c.buf, dur, fin=0.002, fout=0.07)
+
+
 SFX = {
     "jump": sfx_jump, "jump2": sfx_jump2, "star": sfx_star, "gem": sfx_gem, "heart": sfx_heart,
     "stomp": sfx_stomp, "hurt": sfx_hurt, "fall": sfx_fall, "spring": sfx_spring,
     "checkpoint": sfx_checkpoint, "crumble": sfx_crumble, "click": sfx_click,
     "whoosh": sfx_whoosh, "win": sfx_win, "victory": sfx_victory,
+    "power": sfx_power, "bonk": sfx_bonk, "boom": sfx_boom, "zap": sfx_zap, "robot": sfx_robot,
+    "freeze": sfx_freeze, "rocket": sfx_rocket, "coin": sfx_coin,
 }
 
 
@@ -1414,13 +1595,19 @@ def write_ogg(path: Path, x):
     ogg_fix_serial(path)
 
 
+def generate_sfx(names=None):
+    """Render and write the named sound effects (default: all of them)."""
+    names = list(SFX) if names is None else names
+    SFX_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"Generating {len(names)} sound effects -> {SFX_DIR}")
+    for name in names:
+        write_wav(SFX_DIR / f"{name}.wav", SFX[name]())
+
+
 def generate(verbose=False):
     """Render everything.  Returns the pre-encoding music buffers for verification."""
-    SFX_DIR.mkdir(parents=True, exist_ok=True)
+    generate_sfx()
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"Generating {len(SFX)} sound effects -> {SFX_DIR}")
-    for name, fn in SFX.items():
-        write_wav(SFX_DIR / f"{name}.wav", fn())
     print(f"Generating {len(SONGS)} music loops -> {MUSIC_DIR}")
     sources = {}
     for name, fn in SONGS.items():
@@ -1606,8 +1793,21 @@ def main():
     ap = argparse.ArgumentParser(description="Generate and verify the game's audio assets.")
     ap.add_argument("--check", action="store_true", help="only verify the files already on disk")
     ap.add_argument("-v", "--verbose", action="store_true", help="print mix/composition diagnostics")
+    ap.add_argument("--only", metavar="NAME[,NAME...]",
+                    help="render and write only these sound effects (no music), then verify")
     args = ap.parse_args()
-    sources = None if args.check else generate(args.verbose)
+    if args.only is not None:
+        if args.check:
+            ap.error("--only and --check cannot be combined")
+        names = list(dict.fromkeys(s.strip() for s in args.only.split(",") if s.strip()))
+        unknown = [s for s in names if s not in SFX]
+        if not names or unknown:
+            ap.error(f"unknown sound effect(s): {', '.join(unknown) or '(none given)'}; "
+                     f"choose from: {', '.join(SFX)}")
+        generate_sfx(names)
+        sources = None
+    else:
+        sources = None if args.check else generate(args.verbose)
     sys.exit(0 if check_all(sources) else 1)
 
 

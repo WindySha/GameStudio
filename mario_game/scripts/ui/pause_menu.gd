@@ -31,10 +31,14 @@ func _ready() -> void:
 	_resume.pressed.connect(toggle)
 	box.add_child(_resume)
 	var restart := UI.button("重新开始", UI.ORANGE, "retry", 36, Vector2(340, 88))
-	restart.pressed.connect(func() -> void: Game.start_level(Game.current_level))
+	restart.pressed.connect(func() -> void:
+		_give_up()
+		Game.start_level(Game.current_level))
 	box.add_child(restart)
 	var levels := UI.button("选择关卡", UI.BLUE, "levels", 36, Vector2(340, 88))
-	levels.pressed.connect(func() -> void: Game.goto_select(Game.world_of(Game.current_level)))
+	levels.pressed.connect(func() -> void:
+		_give_up()
+		Game.goto_select(Game.world_of(Game.current_level)))
 	box.add_child(levels)
 
 	var row := HBoxContainer.new()
@@ -47,6 +51,13 @@ func _ready() -> void:
 	_sound = UI.icon_button("sound_on" if Game.save.sfx else "sound_off", UI.PURPLE)
 	_sound.pressed.connect(func() -> void: UI.set_icon(_sound, "sound_on" if Game.toggle_sfx() else "sound_off"))
 	row.add_child(_sound)
+
+
+## Leaving a level counts as a failed try (the robot block comes after a few).
+func _give_up() -> void:
+	var level := get_parent() as Level
+	if level:
+		level.give_up()
 
 
 func toggle() -> void:

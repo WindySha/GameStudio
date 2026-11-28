@@ -643,6 +643,8 @@ def main():
     import gen_art2
     gen_art2.main(OUT)
     gen_art3.main(OUT)
+    import gen_art4
+    gen_art4.main(OUT)
     n = sum(len(fs) for _, _, fs in os.walk(OUT))
     print("art generated: %d files under %s" % (n, os.path.relpath(OUT, ROOT)))
 

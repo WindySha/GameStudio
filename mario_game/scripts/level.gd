@@ -11,17 +11,30 @@ extends Node2D
 ##   M  grow mushroom       F  throw mushroom    L  glide leaf
 ##   P  start               C  checkpoint flag   E  balloon (goal)
 ##   T  treasure chest (bonus stages)
+##   R  rocket boots        N  ice mushroom      I  rainbow candy   U  star magnet
+##   Q  surprise block (bump it from below: a star and a prize)
+##   Z  cannon block        O  fire bar (stone block with fireballs going round)
+##   W  floor fan (an updraft lifts the panda)
 ##   s  slime               x  spiky (don't stomp)
+##   h  hopper              r  charger (rushes at the panda)
 ##   b  flyer (sideways)    v  flyer (up/down)   K  boss
 ##   c  cloud rider         n  empty cloud to ride
 ##   f  fish                j  jellyfish         u  lava ember
 ##   1-9  hint signs (texts in "signs")
 ## A level may also have a "liquid": water (swim in it) or lava (don't touch),
-## filling every empty cell below "liquid_y".
+## filling every empty cell below "liquid_y"; "icy" ground (slippery); and a
+## "form": "fly" (the whole stage on a cloud, the screen scrolls by itself) or
+## "chase" (a storm follows the panda from the left).
+## The robot block (Y) is not in the maps: it is added after a few failed tries.
 
 const T := 64
 const AWAKE_RANGE := 1150.0
-const POWER_OF := {"M": Player.Power.BIG, "F": Player.Power.SHOOT, "L": Player.Power.GLIDE}
+const POWER_OF := {"M": Player.Power.BIG, "F": Player.Power.SHOOT, "L": Player.Power.GLIDE,
+		"R": Player.Power.ROCKET, "N": Player.Power.ICE, "I": Game.KIND_CANDY, "U": Game.KIND_MAGNET}
+const SOLID := "#BQZOY"
+const FLOOR := "#=BQZOY"
+## Seconds in a level before giving up counts as a failed try.
+const GIVE_UP_AFTER := 15.0
 
 var data: Dictionary
 var theme_name := "meadow"
@@ -56,6 +69,22 @@ var bricks := {}
 ## What the treasure chest of a bonus stage gave (a Player.Power and how many).
 var reward_kind := 0
 var reward_amount := 0
+## Surprise blocks and the robot block, by cell.
+var blocks := {}
+var updrafts: Array[Updraft] = []
+## Slippery ground (snow and ice worlds).
+var icy := false
+## "", "fly" or "chase".
+var form := ""
+## Scrolling stages: the left edge of the screen (fly) or of the storm (chase).
+var scroll_x := 0.0
+var scroll_speed := 0.0
+## The helper robot is playing.
+var robot_mode := false
+var robot: RobotHelper
+## Seconds of play so far (for the time trophy).
+var run_time := 0.0
+var timed := false
 
 var _map: Array[String] = []
 var _cells := {}
@@ -78,6 +107,13 @@ var _boss: Boss
 var _boss_shown := false
 var _powers: Array[Item] = []
 var _touch: TouchControls
+var _bot: Bot
+var _robot_block: Block
+var _gems_before_robot := 0
+var _scrolling := false
+var _storm: StormWall
+var _flags: Array[Checkpoint] = []
+var _prune := 0.0
 
 
 func _ready() -> void:
@@ -89,6 +125,9 @@ func _ready() -> void:
 	liquid_y = float(data.get("liquid_y", 0))
 	has_ceiling = bool(data.get("ceiling", false))
 	is_bonus = bool(data.get("bonus", false))
+	icy = bool(data.get("icy", false))
+	form = str(data.get("form", ""))
+	scroll_speed = float(data.get("scroll", 0))
 	for row: String in data.map:
 		cols = maxi(cols, row.length())
 	for row: String in data.map:
@@ -123,6 +162,16 @@ func _ready() -> void:
 		pool.setup(self)
 	_checkpoint = _spawn
 	_safe = _spawn
+	if form == "fly":
+		player.endless_cloud = true
+		player.mount_cloud(INF)
+	if scroll_speed > 0.0:
+		scroll_x = _spawn.x - (640.0 if form == "fly" else 520.0)
+	if form == "chase":
+		_storm = StormWall.new()
+		_storm.setup(height_px, theme_name)
+		_world.add_child(_storm)
+		_storm.position.x = scroll_x
 
 	camera = Camera2D.new()
 	camera.limit_left = 0
@@ -143,9 +192,17 @@ func _ready() -> void:
 	hud.item_pressed.connect(func(kind: int) -> void:
 		if state == "play":
 			player.use_item(kind))
+	hud.stop_robot_pressed.connect(stop_robot)
+	timed = not is_bonus and Game.is_completed(Game.current_level) and not Game.is_robot_cleared(Game.current_level)
+	if timed:
+		hud.show_timer(Game.par_time(Game.current_level), Game.best_time(Game.current_level))
 	if is_bonus:
 		hud.hide_gems()
 		hud.show_banner("%s · 奖励关" % Game.world_name(Game.world_of(Game.current_level)))
+	elif form == "fly":
+		hud.show_banner("%s  %s · 飞行关" % [Game.level_label(Game.current_level), data.name])
+	elif form == "chase":
+		hud.show_banner("%s  %s · 快跑关" % [Game.level_label(Game.current_level), data.name])
 	else:
 		hud.show_banner("%s  %s" % [Game.level_label(Game.current_level), data.name])
 	_touch = TouchControls.new()
@@ -157,6 +214,8 @@ func _ready() -> void:
 	add_child(_pause_menu)
 
 	Audio.play_music(str(data.get("music", "world1")))
+	if Game.robot_offered(Game.current_level):
+		_offer_robot(_spawn, false)
 	if not Game.debug.is_empty():
 		var tools := DebugTools.new()
 		tools.level = self
@@ -178,18 +237,27 @@ func is_ground(x: int, y: int) -> bool:
 
 func is_solid(x: int, y: int) -> bool:
 	var c := cell(x, y)
-	return c == "#" or c == "B"
+	return c != " " and SOLID.contains(c)
 
 
 ## Something a creature can stand on.
 func is_floor(x: int, y: int) -> bool:
 	var c := cell(x, y)
-	return c == "#" or c == "=" or c == "B"
+	return c != " " and FLOOR.contains(c)
 
 
 ## Things walking enemies should turn around at.
 func blocks_walkers(x: int, y: int) -> bool:
-	return "^SCEMFLT".contains(cell(x, y))
+	var c := cell(x, y)
+	return c != " " and "^SCEMFLTRNIUW".contains(c)
+
+
+## Is this point inside the wind of a floor fan?
+func wind_at(pos: Vector2) -> bool:
+	for u in updrafts:
+		if u.rect.has_point(pos):
+			return true
+	return false
 
 
 func in_water(pos: Vector2) -> bool:
@@ -221,7 +289,7 @@ func _spawn_objects() -> void:
 				continue
 			var base := cell_bottom(x, y)
 			match ch:
-				"M", "F", "L":
+				"M", "F", "L", "R", "N", "I", "U":
 					var kind: int = POWER_OF[ch]
 					var power := _add_item(Item.new(), Item.Kind.POWER, base, Rect2(base.x - 26, base.y - 52, 52, 52))
 					power.index = kind
@@ -229,6 +297,29 @@ func _spawn_objects() -> void:
 					power.sprite = Fx.sprite(Game.ITEM_ICONS[kind - 1], true)
 					power.add_child(power.sprite)
 					_powers.append(power)
+				"Q":
+					var block := Block.new()
+					block.setup(self, Vector2i(x, y), Block.Type.SURPRISE)
+					_world.add_child(block)
+					blocks[Vector2i(x, y)] = block
+					stars_total += 1
+				"Z":
+					var cannon := Cannon.new()
+					cannon.setup(self, Vector2i(x, y))
+					_world.add_child(cannon)
+				"O":
+					var bar := FireBar.new()
+					var hard := Game.current_level / 100.0
+					var length := 3 + int(hard > 0.35) + int(hard > 0.7)
+					bar.setup(self, Vector2i(x, y), length, (1.3 + hard * 1.3) * (1.0 if (x + y) % 2 == 0 else -1.0))
+					_world.add_child(bar)
+				"W":
+					var fan := Updraft.new()
+					fan.setup(self, Vector2i(x, y))
+					_world.add_child(fan)
+					updrafts.append(fan)
+				"h", "r":
+					spawn_walker("hopper" if ch == "h" else "charger", base)
 				"B":
 					var brick := Brick.new()
 					brick.setup(self, Vector2i(x, y))
@@ -281,8 +372,9 @@ func _spawn_objects() -> void:
 					spikes.sprite = Fx.sprite("items/spikes.svg", true)
 					spikes.add_child(spikes.sprite)
 				"C":
-					_add_item(Checkpoint.new(), Item.Kind.CHECKPOINT, base,
-							Rect2(base.x - 22, base.y - 150, 44, 150))
+					var flag := _add_item(Checkpoint.new(), Item.Kind.CHECKPOINT, base,
+							Rect2(base.x - 22, base.y - 150, 44, 150)) as Checkpoint
+					_flags.append(flag)
 				"E":
 					goal = _add_item(Goal.new(), Item.Kind.GOAL, base,
 							Rect2(base.x - 40, base.y - 120, 80, 120)) as Goal
@@ -327,7 +419,13 @@ func _spawn_objects() -> void:
 
 
 func spawn_walker(kind: String, at: Vector2) -> Enemy:
-	var enemy := Enemy.new()
+	var enemy: Enemy
+	if kind == "hopper":
+		enemy = Hopper.new()
+	elif kind == "charger":
+		enemy = Charger.new()
+	else:
+		enemy = Enemy.new()
 	enemy.setup(self, kind, theme_name)
 	enemy.position = at
 	_world.add_child(enemy)
@@ -452,8 +550,8 @@ func _process(delta: float) -> void:
 	for item in _powers:
 		if item.active:
 			item.sprite.position.y = -3.0 + sin(_time * 3.0 + item.phase) * 3.0
-	for i in 3:
-		if Input.is_action_just_pressed("item%d" % (i + 1)) and state == "play":
+	for i in Game.ITEM_KINDS.size():
+		if Input.is_action_just_pressed("item%d" % (i + 1)) and state == "play" and not robot_mode:
 			player.use_item(i + 1)
 	for sign_item in _signs:
 		var d := player.global_position - sign_item.global_position
@@ -462,8 +560,15 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if state == "play":
+		run_time += delta
+		if timed:
+			hud.set_time(run_time)
 		_touch_items()
 		_track_safe_spot(delta)
+		if player.magnet > 0.0:
+			_attract_stars(delta)
+		if form == "fly":
+			_flags_by_distance()
 		if player.global_position.y > height_px + 140.0:
 			_fell()
 		elif in_lava(player.global_position) and player.riding <= 0.0:
@@ -473,6 +578,16 @@ func _physics_process(delta: float) -> void:
 		_combo_timer -= delta
 		if _combo_timer <= 0.0:
 			_combo = 0
+		if scroll_speed > 0.0:
+			_scroll(delta)
+	_prune -= delta
+	if _prune <= 0.0:
+		_prune = 2.0
+		var alive: Array[Enemy] = []
+		for e in enemies:
+			if is_instance_valid(e) and not e.dead:
+				alive.append(e)
+		enemies = alive
 	if state != "win":
 		_update_camera(delta)
 	_touch.set_fire(player.can_shoot() and state == "play")
@@ -510,6 +625,8 @@ func _on_touch(item: Item) -> void:
 			Audio.play_sfx("star", -7.0, 1.0 + _combo * 0.05)
 			Fx.sparkle(fx_layer, item.global_position, Color(1, 0.93, 0.45), 5)
 		Item.Kind.GEM:
+			if robot_mode:
+				return                     # gems are for the panda to find by itself
 			item.active = false
 			item.hide()
 			gems |= 1 << item.index
@@ -543,22 +660,41 @@ func _on_touch(item: Item) -> void:
 		Item.Kind.SPIKES:
 			player.hurt(item.rect.get_center() + Vector2(0, 30))
 		Item.Kind.CHECKPOINT:
-			var flag := item as Checkpoint
-			if not flag.raised:
-				flag.raise()
-				_checkpoint = flag.global_position
-				player.refill()
+			_raise_flag(item as Checkpoint)
 		Item.Kind.GOAL:
 			_win()
 
 
-## A grown panda's head breaks bricks; a small one only rattles them.
+func _raise_flag(flag: Checkpoint) -> void:
+	if flag.raised:
+		return
+	flag.raise()
+	_checkpoint = flag.global_position
+	player.refill()
+
+
+## Flying stages: a flag counts as soon as the panda flies past it, at any height.
+func _flags_by_distance() -> void:
+	for flag in _flags:
+		if not flag.raised and player.global_position.x > flag.global_position.x:
+			_raise_flag(flag)
+			_checkpoint = _air_spot(flag.global_position.x, flag.global_position.y - 2.0 * T)
+
+
+## A grown panda's head breaks bricks; a small one only rattles them. Any panda
+## can bump surprise blocks and the robot block.
 func head_bump(p: Player) -> void:
 	var cy := int(floor((p.global_position.y - Player.HEIGHT - 8.0) / T))
 	var done := {}
 	for dx: float in [-Player.HALF_WIDTH + 3.0, 0.0, Player.HALF_WIDTH - 3.0]:
 		var key := Vector2i(int(floor((p.global_position.x + dx) / T)), cy)
-		if done.has(key) or not bricks.has(key):
+		if done.has(key):
+			continue
+		if blocks.has(key):
+			done[key] = true
+			_bump_block(blocks[key])
+			continue
+		if not bricks.has(key):
 			continue
 		done[key] = true
 		var brick: Brick = bricks[key]
@@ -572,6 +708,62 @@ func head_bump(p: Player) -> void:
 		hud.set_stars(stars_got, stars_total)
 		Audio.play_sfx("star", -5.0, 1.2)
 		Fx.sparkle(fx_layer, brick.position, Color(1, 0.93, 0.45), 6)
+
+
+func _bump_block(block: Block) -> void:
+	if not block.bump():
+		return
+	if block.type == Block.Type.ROBOT:
+		start_robot()
+		return
+	stars_got += 1
+	hud.set_stars(stars_got, stars_total)
+	Fx.sparkle(fx_layer, block.position + Vector2(0, -40), Color(1, 0.93, 0.45), 10)
+	var prize := Prize.new()
+	prize.setup(self, block.position + Vector2(0, -20), _prize_for(block.cell))
+	_world.add_child(prize)
+
+
+## What a surprise block holds: decided by where it is, so a level always gives
+## the same prizes. 0 = a heart, otherwise a pocket kind.
+func _prize_for(c: Vector2i) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Game.current_level * 7919 + c.x * 31 + c.y * 17
+	var world := Game.world_of(Game.current_level)
+	var kinds := [Player.Power.BIG, Player.Power.SHOOT]
+	if world >= 2:
+		kinds.append(Player.Power.GLIDE)
+	if world >= 3:
+		kinds.append(Player.Power.ROCKET)
+	if world >= 5:
+		kinds.append(Player.Power.ICE)
+	var roll := rng.randf()
+	if roll < 0.2 and player.hearts < Player.MAX_HEARTS:
+		return 0
+	if roll < 0.35:
+		return Game.KIND_CANDY
+	if roll < 0.5:
+		return Game.KIND_MAGNET
+	return kinds[rng.randi() % kinds.size()]
+
+
+## The star magnet pulls in every star close to the panda.
+func _attract_stars(delta: float) -> void:
+	var at := player.center()
+	var c0 := int(floor((at.x - 300.0) / T))
+	for cx in range(c0, c0 + int(600.0 / T) + 2):
+		var list: Variant = _star_cols.get(cx)
+		if list == null:
+			continue
+		for item: Item in list:
+			if not item.active:
+				continue
+			var d := item.position.distance_to(at)
+			if d < 40.0:
+				_on_touch(item)
+			elif d < 280.0:
+				item.position = item.position.move_toward(at, (420.0 + (280.0 - d) * 3.0) * delta)
+				item.rect.position = item.position - Vector2(26, 26)
 
 
 ## The treasure of a bonus stage: power-ups for the pocket and full hearts.
@@ -622,20 +814,118 @@ func _on_hearts_changed(hearts: int) -> void:
 
 func _fell() -> void:
 	Audio.play_sfx("fall", -3.0)
+	var back := _safe
+	if form == "fly":
+		back = _air_spot(maxf(scroll_x + 260.0, player.global_position.x - 128.0), height_px * 0.4)
+	elif form == "chase" and _safe.x < scroll_x + 200.0:
+		back = _ground_spot(scroll_x + 260.0)
+	if robot_mode:
+		player.teleport(back, 1.0)
+		if _bot:
+			_bot.on_fell()
+		return
 	player.hearts -= 1
 	player.hearts_changed.emit(player.hearts)
 	if player.hearts <= 0:
 		_die()
 		return
-	player.teleport(_safe, 2.2)
-	Fx.puff(fx_layer, _safe + Vector2(0, -30), Color(1, 1, 1, 0.9), 10)
+	player.teleport(back, 2.0)
+	Fx.puff(fx_layer, back + Vector2(0, -30), Color(1, 1, 1, 0.9), 10)
+
+
+## The first good place to stand at or after x (used when the storm catches up).
+func _ground_spot(from_x: float) -> Vector2:
+	var cx0 := clampi(int(floor(from_x / T)), 1, cols - 2)
+	for cx in range(cx0, cols - 1):
+		for cy in range(2, rows):
+			if is_floor(cx, cy) and is_floor(cx - 1, cy) and is_floor(cx + 1, cy) \
+					and not is_solid(cx, cy - 1) and not is_solid(cx, cy - 2) and cell(cx, cy - 1) != "^" \
+					and not in_water(Vector2(cx * T + 32.0, cy * T - 32.0)) and not (liquid == "lava" and cy * T > liquid_y):
+				return Vector2(cx * T + T * 0.5, cy * T)
+	return _safe
+
+
+## A roomy patch of open air at or after x, as close to height `near_y` as possible (flying stages).
+func _air_spot(from_x: float, near_y: float) -> Vector2:
+	var cx0 := clampi(int(floor(from_x / T)), 1, cols - 2)
+	var want := clampi(int(floor(near_y / T)), 1, rows - 2)
+	for cx in range(cx0, cols - 1):
+		for k in rows:
+			for cy: int in [want - k, want + k]:
+				if cy < 1 or cy > rows - 3:
+					continue
+				var roomy := true
+				for dx in [-1, 0, 1]:
+					for dy in [-1, 0, 1]:
+						if is_solid(cx + dx, cy + dy):
+							roomy = false
+				if roomy:
+					return Vector2(cx * T + T * 0.5, (cy + 1) * T - 2.0)
+	return _checkpoint
+
+
+# ------------------------------------------------------------- scrolling --
+
+## Flying stages scroll by themselves; in chase stages a storm follows the panda.
+func _scroll(delta: float) -> void:
+	var view := get_viewport_rect().size
+	if not _scrolling:
+		# Start once the panda sets off (or after a moment).
+		_scrolling = player.global_position.x > _spawn.x + T * 1.5 or run_time > 4.0
+		if not _scrolling:
+			return
+	var end_x := width_px - (view.x if form == "fly" else T * 12.0)
+	scroll_x = minf(scroll_x + scroll_speed * delta, end_x)
+	var carried := robot != null and robot.carrying
+	if form == "chase":
+		_storm.position.x = scroll_x
+		var off := _cam_pos.x - view.x * 0.5 - scroll_x
+		hud.set_storm_warning(off > 0.0 and off < 520.0)
+		if player.global_position.x < scroll_x + 10.0 and not carried:
+			_caught()
+		return
+	# Flying: the panda has to stay on the moving screen.
+	var left := scroll_x + 30.0
+	var right := scroll_x + view.x - 60.0
+	if player.global_position.x > right:
+		player.global_position.x = right
+	if player.global_position.x < left and not carried:
+		if _room_at(Vector2(left + 2.0, player.global_position.y)):
+			player.global_position.x = left + 2.0
+		else:
+			_caught()                                  # squeezed against a wall
+
+
+## Would the panda fit with its feet at `feet`?
+func _room_at(feet: Vector2) -> bool:
+	for x: float in [feet.x - Player.HALF_WIDTH + 2.0, feet.x + Player.HALF_WIDTH - 2.0]:
+		for y: float in [feet.y - 2.0, feet.y - Player.HEIGHT * 0.5, feet.y - Player.HEIGHT + 2.0]:
+			if is_solid(int(floor(x / T)), int(floor(y / T))):
+				return false
+	return true
+
+
+func _caught() -> void:
+	Audio.play_sfx("hurt", -2.0, 0.8)
+	var back := _air_spot(scroll_x + 300.0, player.global_position.y) if form == "fly" else _ground_spot(scroll_x + 300.0)
+	if not robot_mode:
+		player.hearts -= 1
+		player.hearts_changed.emit(player.hearts)
+		if player.hearts <= 0:
+			_die()
+			return
+	player.teleport(back, 2.0)
+	Fx.puff(fx_layer, back + Vector2(0, -30), Color(1, 1, 1, 0.9), 12)
+	hud.show_banner("被追上了！快往前跑！" if form == "chase" else "别被挤出画面哦！")
 
 
 ## Out of hearts: go back to the last flag with full hearts. There is no "game over".
+## Every time counts as a failed try; after a few the robot block is offered.
 func _die() -> void:
 	if state != "play":
 		return
 	state = "dying"
+	Game.add_fail(Game.current_level)
 	player.control = false
 	player.stop_motion()
 	player.rig.set_pose(PandaRig.Pose.HURT)
@@ -662,7 +952,106 @@ func _respawn() -> void:
 	player.control = true
 	_safe = _checkpoint
 	state = "play"
+	if scroll_speed > 0.0:
+		scroll_x = _checkpoint.x - (640.0 if form == "fly" else 760.0)
+		_scrolling = false
+		run_time = maxf(run_time, 4.0)
 	_update_camera(0.0, true)
+	if Game.robot_offered(Game.current_level) and not robot_mode:
+		if _robot_block == null:
+			_offer_robot(_checkpoint, true)
+		elif absf(_robot_block.position.x - _checkpoint.x) > 6.0 * T and not _robot_block.used:
+			_robot_block.queue_free()
+			blocks.erase(_robot_block.cell)
+			_set_cell(_robot_block.cell, " ")
+			_robot_block = null
+			_offer_robot(_checkpoint, true)
+
+
+# ------------------------------------------------------------------- robot --
+
+func _set_cell(c: Vector2i, ch: String) -> void:
+	_map[c.y] = _map[c.y].substr(0, c.x) + ch + _map[c.y].substr(c.x + 1)
+
+
+## Puts the robot block over a good spot near `near` (where the panda starts).
+func _offer_robot(near: Vector2, announce: bool) -> void:
+	var cx := int(floor(near.x / T))
+	var g := int(floor((near.y + 6.0) / T))       # the row the panda stands on
+	for dx: int in [1, 2, -1, 3, 0, -2, 4]:
+		var x := cx + dx
+		for gy in range(g - 1, mini(g + 4, rows)):
+			if not is_floor(x, gy) or cell(x, gy) == "~":
+				continue
+			var ok := gy - 3 >= 0
+			for k in range(1, 5):
+				if cell(x, gy - k) != " ":
+					ok = false
+			if ok and form != "fly" and in_water(Vector2(x * T + 32.0, (gy - 1) * T + 32.0)):
+				ok = false
+			if not ok:
+				break
+			var at := Vector2i(x, gy - 3)
+			_robot_block = Block.new()
+			_robot_block.setup(self, at, Block.Type.ROBOT)
+			_world.add_child(_robot_block)
+			blocks[at] = _robot_block
+			_set_cell(at, "Y")
+			if announce:
+				hud.show_banner("太难了吗？顶一顶机器人砖块！")
+			return
+
+
+## The robot block was bumped: the helper robot plays for the panda.
+func start_robot() -> void:
+	if robot_mode or state != "play":
+		return
+	robot_mode = true
+	_gems_before_robot = gems
+	robot = RobotHelper.new()
+	var from := _robot_block.position if _robot_block else player.center() + Vector2(0, -120)
+	robot.setup(self, from)
+	_world.add_child(robot)
+	if _bot == null:
+		_bot = Bot.new()
+		_bot.level = self
+		_bot.report = Game.debug.has("robot")
+		add_child(_bot)
+	_bot.assist = true
+	_bot.robot = robot
+	player.invincible = 0.0
+	player.rig.modulate.a = 1.0
+	Audio.play_sfx("robot", -2.0)
+	hud.show_banner("机器人小铁来帮忙啦！看它怎么过关～")
+	hud.set_robot(true)
+	for item in _gems:
+		if item.kind == Item.Kind.GEM and item.active:
+			item.modulate.a = 0.3
+
+
+## "I'll do it myself": the robot flies off and the controls come back.
+func stop_robot() -> void:
+	if not robot_mode or state != "play":
+		return
+	robot_mode = false
+	if _bot:
+		_bot.queue_free()
+		_bot = null
+	player.bot_input = null
+	if robot:
+		robot.leave()
+		robot = null
+	player.invincible = 1.5
+	hud.set_robot(false)
+	for item in _gems:
+		if item.kind == Item.Kind.GEM and item.active:
+			item.modulate.a = 0.55 if Game.gems_mask(Game.current_level) & (1 << item.index) else 1.0
+
+
+## Leaving a level from the pause menu after trying for a while counts as a failed try.
+func give_up() -> void:
+	if state == "play" and not robot_mode and run_time > GIVE_UP_AFTER:
+		Game.add_fail(Game.current_level)
 
 
 ## Called by the boss when it is beaten: the balloon appears.
@@ -687,13 +1076,22 @@ func _win() -> void:
 	player.control = false
 	player.stop_motion()
 	player.invincible = 0.0
+	player.endless_cloud = false
 	player.dismount()
 	Game.carry_power = player.power
 	player.rig.modulate.a = 1.0
 	player.rig.set_pose(PandaRig.Pose.CHEER)
 	Audio.duck_music(3.2)
 	Audio.play_sfx("win")
-	Game.complete_level(Game.current_level, gems, stars_got)
+	var by_robot := robot_mode
+	if robot:
+		robot.leave()
+		hud.set_robot(false)
+	var trophy := Game.complete_level(Game.current_level, _gems_before_robot if by_robot else gems, stars_got,
+			by_robot, 0.0 if by_robot or is_bonus else run_time)
+	# Bonus stages can be replayed for ever, so they pay a little less into the money box.
+	var coins := 0 if by_robot else (mini(stars_got, 30) if is_bonus else stars_got)
+	Game.add_coins(coins)
 	var hop := create_tween()
 	hop.tween_property(player, "global_position", goal.seat(), 0.35).set_trans(Tween.TRANS_SINE)
 	await hop.finished
@@ -701,9 +1099,13 @@ func _win() -> void:
 	goal.take_off(player)
 	await get_tree().create_timer(1.7).timeout
 	var panel := LevelComplete.new()
-	panel.setup(Game.current_level, gems, stars_got, stars_total)
+	panel.setup(Game.current_level, _gems_before_robot if by_robot else gems, stars_got, stars_total)
 	panel.reward_kind = reward_kind
 	panel.reward_amount = reward_amount
+	panel.by_robot = by_robot
+	panel.coins = coins
+	panel.trophy = trophy
+	panel.seconds = 0.0 if by_robot or is_bonus else run_time
 	add_child(panel)
 
 
@@ -712,6 +1114,8 @@ func _win() -> void:
 func _update_camera(delta: float, snap := false) -> void:
 	var view := get_viewport_rect().size
 	var target := player.global_position + Vector2(0, -100.0)
+	if form == "fly":
+		target.y = player.global_position.y - 30.0
 	var want_y := _cam_pos.y
 	var dy := target.y - _cam_pos.y
 	if absf(dy) > 120.0:
@@ -726,6 +1130,8 @@ func _update_camera(delta: float, snap := false) -> void:
 		_cam_pos.x = lerpf(_cam_pos.x, target.x + _look, 1.0 - exp(-9.0 * delta))
 		_cam_pos.y = lerpf(_cam_pos.y, want_y, 1.0 - exp(-7.0 * delta))
 	var half := view * 0.5
+	if form == "fly" and scroll_speed > 0.0:
+		_cam_pos.x = scroll_x + half.x                 # the screen moves by itself
 	_cam_pos.x = clampf(_cam_pos.x, half.x, maxf(half.x, width_px - half.x))
 	_cam_pos.y = minf(_cam_pos.y, height_px - half.y)
 	camera.global_position = _cam_pos

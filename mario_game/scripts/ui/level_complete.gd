@@ -9,6 +9,13 @@ var _stars_total := 0
 ## Set for bonus stages: what the treasure chest gave.
 var reward_kind := 0
 var reward_amount := 0
+## The helper robot finished the level.
+var by_robot := false
+## Stars that went into the shop money box.
+var coins := 0
+## A new time trophy, and how long the run took (0 = not timed).
+var trophy := false
+var seconds := 0.0
 
 
 func setup(level: int, gems: int, stars: int, stars_total: int) -> void:
@@ -45,7 +52,10 @@ func _ready() -> void:
 
 	var bonus := Game.is_bonus(_level)
 	var all_gems := _gems == 7
-	var title := UI.label("奖励到手！" if bonus else ("太棒了！全部找到！" if all_gems else "过关啦！"), 60, UI.ORANGE, 12, Color.WHITE)
+	var title_text := "奖励到手！" if bonus else ("太棒了！全部找到！" if all_gems else "过关啦！")
+	if by_robot:
+		title_text = "机器人帮你过关啦！"
+	var title := UI.label(title_text, 60, UI.BLUE if by_robot else UI.ORANGE, 12, Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := UI.label("%s · 奖励关" % Game.world_name(Game.world_of(_level)) if bonus
@@ -81,6 +91,25 @@ func _ready() -> void:
 	box.add_child(star_row)
 	star_row.add_child(UI.texture_rect("items/star.svg", 52))
 	star_row.add_child(UI.label("%d / %d" % [_stars, _stars_total], 40, UI.INK))
+	if coins > 0:
+		star_row.add_child(UI.label("  存进小金库 +%d" % coins, 30, UI.GREEN))
+
+	if by_robot:
+		var tip := UI.label("下一关已经打开了。等你准备好，再回来自己闯一闯！", 26, UI.INK)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(tip)
+	elif seconds > 0.0:
+		var time_row := HBoxContainer.new()
+		time_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		time_row.add_theme_constant_override("separation", 8)
+		box.add_child(time_row)
+		var par := Game.par_time(_level)
+		if trophy:
+			time_row.add_child(UI.texture_rect("ui/badge_trophy.svg", 52))
+		var text := "用时 %s（奖杯目标 %s）" % [Hud.clock_text(seconds), Hud.clock_text(par)]
+		if trophy:
+			text = "用时 %s，得到奖杯！" % Hud.clock_text(seconds)
+		time_row.add_child(UI.label(text, 30, UI.ORANGE if trophy else UI.INK))
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER

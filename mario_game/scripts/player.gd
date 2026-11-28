@@ -5,15 +5,19 @@ extends CharacterBody2D
 ##   BIG    grown: one free hit, and its head breaks bricks
 ##   SHOOT  big, and the fire button throws bouncing rice balls
 ##   GLIDE  big, and holding jump while falling floats down under a leaf
-## It also swims (jump = one stroke) and can fly around in a stolen cloud.
-## Tuned to be forgiving: coyote time, jump buffering, a small hit box and
-## plenty of invincibility after getting hurt.
+##   ROCKET big, and rocket boots give two more jumps in the air
+##   ICE    big, and the fire button throws snowballs that freeze creatures
+##          into ice blocks you can stand on
+## Two short boosts sit on top of that: rainbow candy (nothing can hurt you and
+## creatures you bump into are knocked out) and the star magnet.
+## It also swims (jump = one stroke), rides updrafts, slides on ice and can fly
+## around in a stolen cloud. Coyote time and jump buffering keep it fair.
 
 signal hearts_changed(hearts: int)
 signal power_changed(power: int)
 signal died
 
-enum Power { NONE, BIG, SHOOT, GLIDE }
+enum Power { NONE, BIG, SHOOT, GLIDE, ROCKET, ICE }
 
 const MAX_HEARTS := 3
 const RUN_SPEED := 300.0
@@ -32,7 +36,7 @@ const JUMP_BUFFER := 0.15
 const STOMP_BOUNCE := -540.0
 const STOMP_BOUNCE_HELD := -790.0
 const SPRING_BOUNCE := -1160.0
-const HURT_INVINCIBLE := 1.8
+const HURT_INVINCIBLE := 1.4
 const HALF_WIDTH := 19.0
 const HEIGHT := 62.0
 const BIG_SCALE := 1.28
@@ -50,6 +54,17 @@ const FLY_SINK := 105.0
 const FLY_TIME := 9.0
 const FIRE_COOLDOWN := 0.3
 const MAX_BULLETS := 2
+## Rocket boots: jumps in the air (the normal double jump included).
+const ROCKET_AIR_JUMPS := 3
+const ROCKET_VELOCITY := -700.0
+const CANDY_TIME := 9.0
+const MAGNET_TIME := 15.0
+## On ice: how quickly the panda speeds up and slows down.
+const ICE_ACCEL := 900.0
+const ICE_FRICTION := 380.0
+## Updrafts push up this hard (gravity is 1700-2000) up to this speed.
+const WIND_LIFT := 3600.0
+const WIND_MAX_UP := -560.0
 
 var level: Level
 var rig: PandaRig
@@ -68,6 +83,11 @@ var gliding := false
 var prev_feet_y := 0.0
 ## Set by the auto-play bot: {"x", "jump", "hold", "fire", "down"}. Null = real input.
 var bot_input: Variant = null
+## Seconds of rainbow candy / star magnet left.
+var candy := 0.0
+var magnet := 0.0
+## Flying stages: the cloud never runs out, and a hit costs a heart instead.
+var endless_cloud := false
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -85,6 +105,9 @@ var _size_tween: Tween
 var _leaf: Sprite2D
 var _cloud_back: Sprite2D
 var _cloud_front: Sprite2D
+var _flames: Array[Sprite2D] = []
+var _flame_t := 0.0
+var _hue := 0.0
 
 
 func _ready() -> void:
@@ -112,6 +135,13 @@ func _ready() -> void:
 	_leaf = Fx.sprite("items/leaf_glide.svg")
 	_leaf.visible = false
 	add_child(_leaf)
+	for side: int in [-1, 1]:
+		var flame := Fx.sprite("fx/flame.svg")
+		flame.position = Vector2(side * 9.0, 14.0)
+		flame.visible = false
+		flame.z_index = -1
+		add_child(flame)
+		_flames.append(flame)
 	prev_feet_y = global_position.y
 
 
@@ -124,7 +154,16 @@ func center() -> Vector2:
 
 
 func can_shoot() -> bool:
-	return power == Power.SHOOT or riding > 0.0
+	return power == Power.SHOOT or power == Power.ICE or riding > 0.0
+
+
+func max_air_jumps() -> int:
+	return ROCKET_AIR_JUMPS if power == Power.ROCKET else 1
+
+
+## Nothing can hurt the panda right now (rainbow candy, or the robot is driving).
+func is_protected() -> bool:
+	return candy > 0.0 or (level != null and level.robot_mode)
 
 
 func _physics_process(delta: float) -> void:
@@ -132,6 +171,7 @@ func _physics_process(delta: float) -> void:
 	if invincible > 0.0:
 		invincible -= delta
 		rig.modulate.a = 0.35 if (invincible > 0.0 and fmod(invincible, 0.16) < 0.08) else 1.0
+	_update_boosts(delta)
 	if not control:
 		gliding = false
 		_leaf.visible = false
@@ -177,7 +217,7 @@ func _physics_process(delta: float) -> void:
 	var on_floor := is_on_floor()
 	if on_floor:
 		_coyote = COYOTE_TIME
-		air_jumps = 1
+		air_jumps = max_air_jumps()
 		_carry_vx = 0.0
 		_platform_vx = get_platform_velocity().x
 	else:
@@ -190,14 +230,15 @@ func _physics_process(delta: float) -> void:
 		air_jumps = 0                     # test switch: prove levels need single jumps only
 
 	# Horizontal movement, relative to whatever platform carried us.
-	var target := input_x * (SWIM_SPEED if swimming else RUN_SPEED)
+	var target := input_x * (SWIM_SPEED if swimming else RUN_SPEED) * (1.15 if candy > 0.0 else 1.0)
 	var rate: float
+	var icy := on_floor and level != null and level.icy
 	if swimming:
 		rate = 1300.0
 	elif target != 0.0:
-		rate = ACCEL_GROUND if on_floor else ACCEL_AIR
+		rate = (ICE_ACCEL if icy else ACCEL_GROUND) if on_floor else ACCEL_AIR
 	else:
-		rate = FRICTION_GROUND if on_floor else FRICTION_AIR
+		rate = (ICE_FRICTION if icy else FRICTION_GROUND) if on_floor else FRICTION_AIR
 	_rel_vx = move_toward(_rel_vx, target, rate * delta)
 
 	gliding = false
@@ -229,7 +270,10 @@ func _physics_process(delta: float) -> void:
 				_jump(JUMP_VELOCITY, false)
 			elif air_jumps > 0:
 				air_jumps -= 1
-				_jump(DOUBLE_JUMP_VELOCITY, true)
+				if power == Power.ROCKET and air_jumps < ROCKET_AIR_JUMPS - 1:
+					_rocket_jump()
+				else:
+					_jump(DOUBLE_JUMP_VELOCITY, true)
 		if _can_cut:
 			if velocity.y >= 0.0:
 				_can_cut = false
@@ -239,6 +283,14 @@ func _physics_process(delta: float) -> void:
 		if power == Power.GLIDE and not on_floor and velocity.y > 0.0 and jump_held:
 			gliding = true
 			velocity.y = minf(velocity.y, GLIDE_FALL)
+		# Updrafts lift the panda (and keep the second jump ready for when it leaves them).
+		if level and level.wind_at(global_position + Vector2(0, -HEIGHT * 0.5)):
+			velocity.y = maxf(velocity.y - WIND_LIFT * delta, WIND_MAX_UP)
+			air_jumps = max_air_jumps()
+			_can_cut = false
+			if fmod(Time.get_ticks_msec() * 0.001, 0.25) < delta:
+				Fx.burst(level.fx_layer, global_position + Vector2(randf_range(-20, 20), 10), "fx/wind.svg", 1,
+						Color(1, 1, 1, 0.7), 60.0, 0.5, 0.35, -400.0, 10.0)
 
 	var fall_speed := velocity.y
 	velocity.x = _rel_vx + _carry_vx
@@ -287,6 +339,46 @@ func _update_pose(on_floor: bool, delta: float) -> void:
 			Fx.burst(level.fx_layer, global_position, "fx/puff.svg", 2, level.dust_color, 40.0, 0.28, 0.2, -30.0, 40.0)
 	else:
 		rig.set_pose(PandaRig.Pose.IDLE)
+
+
+## A jump fired by the rocket boots: a strong push and a burst of flame.
+func _rocket_jump() -> void:
+	velocity.y = ROCKET_VELOCITY
+	_buffer = 0.0
+	_coyote = 0.0
+	_can_cut = true
+	_flame_t = 0.45
+	rig.squash(Vector2(0.78, 1.25))
+	Audio.play_sfx("rocket", -4.0, 1.0, 0.06)
+	if level:
+		Fx.burst(level.fx_layer, global_position, "fx/puff.svg", 6, Color(1.0, 0.75, 0.4, 0.9), 160.0, 0.35, 0.4, 300.0, 40.0, Vector2.DOWN)
+
+
+## Ticks the rainbow candy and magnet timers and the rocket flames.
+func _update_boosts(delta: float) -> void:
+	if candy > 0.0:
+		candy -= delta
+		_hue = fmod(_hue + delta * 2.2, 1.0)
+		var tint := Color.from_hsv(_hue, 0.45, 1.0)
+		if candy < 2.0 and fmod(candy, 0.3) < 0.15:
+			tint = Color.WHITE                       # about to wear off
+		rig.modulate = Color(tint.r, tint.g, tint.b, rig.modulate.a)
+		if candy <= 0.0:
+			rig.modulate = Color(1, 1, 1, rig.modulate.a)
+			if level and level.hud:
+				level.hud.set_boost(Game.KIND_CANDY, 0.0)
+		elif level and fmod(candy, 0.12) < delta:
+			Fx.burst(level.fx_layer, center() + Vector2(randf_range(-20, 20), randf_range(-24, 24)), "fx/sparkle.svg", 1,
+					Color.from_hsv(_hue, 0.6, 1.0), 40.0, 0.4, 0.35, 0.0)
+	if magnet > 0.0:
+		magnet -= delta
+		if magnet <= 0.0 and level and level.hud:
+			level.hud.set_boost(Game.KIND_MAGNET, 0.0)
+	_flame_t -= delta
+	for flame in _flames:
+		flame.visible = _flame_t > 0.0 and power == Power.ROCKET
+		if flame.visible:
+			flame.scale = Vector2(0.5, 0.5 * (0.8 + randf() * 0.4))
 
 
 func _jump(speed: float, is_double: bool) -> void:
@@ -342,8 +434,11 @@ func _set_size(s: float) -> void:
 	rig.scale = Vector2(s, s)
 
 
-## Picking up a power-up. One the panda already has is kept for later instead.
+## Picking up a power-up or boost. A power-up the panda already has is kept for later instead.
 func collect_power(kind: int) -> void:
+	if kind == Game.KIND_CANDY or kind == Game.KIND_MAGNET:
+		start_boost(kind)
+		return
 	if kind == power or (kind == Power.BIG and power != Power.NONE):
 		Game.add_item(kind)
 		Audio.play_sfx("star", -3.0, 0.8)
@@ -351,11 +446,31 @@ func collect_power(kind: int) -> void:
 	if power > Power.BIG:
 		Game.add_item(power)
 	set_power(kind)
+	Audio.play_sfx("power", -4.0)
 
 
-## Using a power-up from the pocket (the buttons under the hearts).
+## Rainbow candy or the star magnet.
+func start_boost(kind: int) -> void:
+	if kind == Game.KIND_CANDY:
+		candy = CANDY_TIME
+	else:
+		magnet = MAGNET_TIME
+	Audio.play_sfx("power", -3.0, 1.15)
+	if level:
+		Fx.sparkle(level.fx_layer, center(), Color(1, 0.95, 0.6), 16)
+		if level.hud:
+			level.hud.set_boost(kind, CANDY_TIME if kind == Game.KIND_CANDY else MAGNET_TIME)
+
+
+## Using something from the pocket (the buttons under the hearts).
 func use_item(kind: int) -> void:
-	if not control or kind == power or (kind == Power.BIG and power != Power.NONE):
+	if not control:
+		return
+	if kind == Game.KIND_CANDY or kind == Game.KIND_MAGNET:
+		if Game.take_item(kind):
+			start_boost(kind)
+		return
+	if kind == power or (kind == Power.BIG and power != Power.NONE):
 		return
 	if not Game.take_item(kind):
 		return
@@ -371,7 +486,7 @@ func _shoot() -> void:
 	var speed := Vector2(facing * 540.0 + _rel_vx * 0.3, -110.0)
 	if riding > 0.0:
 		speed = Vector2(facing * 360.0 + _rel_vx * 0.3, 60.0)
-	bullet.setup(level, from, speed)
+	bullet.setup(level, from, speed, power == Power.ICE and riding <= 0.0)
 	level.fx_layer.add_child(bullet)
 	Audio.play_sfx("jump2", -7.0, 1.7, 0.08)
 	rig.squash(Vector2(1.12, 0.92), 0.16)
@@ -396,7 +511,7 @@ func dismount(popped := false) -> void:
 	if riding <= 0.0 and not _cloud_back.visible:
 		return
 	riding = 0.0
-	air_jumps = 1
+	air_jumps = max_air_jumps()
 	_cloud_back.visible = false
 	_cloud_front.visible = false
 	_cloud_back.modulate.a = 1.0
@@ -409,20 +524,24 @@ func dismount(popped := false) -> void:
 
 
 func _fly(delta: float, input_x: float, jump_held: bool, down: bool) -> void:
-	riding -= delta
+	if not endless_cloud:
+		riding -= delta
 	_rel_vx = move_toward(_rel_vx, input_x * FLY_SPEED, 1800.0 * delta)
 	var want := -FLY_UP if jump_held else (FLY_UP if down else FLY_SINK)
 	velocity.y = move_toward(velocity.y, want, 1500.0 * delta)
 	velocity.x = _rel_vx
+	var rise := velocity.y
 	move_and_slide()
 	if is_on_wall():
 		_rel_vx = 0.0
+	if rise < -60.0 and is_on_ceiling() and level:
+		level.head_bump(self)
 	_keep_inside()
-	air_jumps = 1
+	air_jumps = max_air_jumps()
 	_was_on_floor = false
 	_leaf.visible = false
 	var blink := 1.0
-	if riding < 2.5:
+	if riding < 2.5 and not endless_cloud:
 		blink = 0.4 if fmod(riding, 0.3) < 0.15 else 1.0     # about to vanish
 	_cloud_back.modulate.a = blink
 	_cloud_front.modulate.a = blink
@@ -441,7 +560,7 @@ func bounce() -> void:
 		return
 	var held := Input.is_action_pressed("jump") if bot_input == null else bool(bot_input.hold)
 	velocity.y = STOMP_BOUNCE_HELD if held else STOMP_BOUNCE
-	air_jumps = 1
+	air_jumps = max_air_jumps()
 	_can_cut = false
 	_coyote = 0.0
 	rig.squash(Vector2(0.82, 1.2))
@@ -449,7 +568,7 @@ func bounce() -> void:
 
 func spring(power_y := SPRING_BOUNCE) -> void:
 	velocity.y = power_y
-	air_jumps = 1
+	air_jumps = max_air_jumps()
 	_can_cut = false
 	_coyote = 0.0
 	rig.squash(Vector2(0.75, 1.3), 0.35)
@@ -458,12 +577,12 @@ func spring(power_y := SPRING_BOUNCE) -> void:
 ## Something hurt the panda (from the direction `from`). A cloud or a power-up
 ## absorbs the hit; otherwise it costs a heart. Returns true if it counted.
 func hurt(from: Vector2) -> bool:
-	if invincible > 0.0 or not control:
+	if invincible > 0.0 or not control or is_protected():
 		return false
 	var dir := signf(global_position.x - from.x)
 	if dir == 0.0:
 		dir = -float(facing)
-	if riding > 0.0:
+	if riding > 0.0 and not endless_cloud:
 		dismount(true)
 		invincible = 1.2
 		Audio.play_sfx("hurt", -6.0, 1.4)
@@ -472,6 +591,9 @@ func hurt(from: Vector2) -> bool:
 	if power != Power.NONE:
 		set_power(Power.NONE)
 		Audio.play_sfx("hurt", -4.0, 1.35)
+		if riding > 0.0:
+			invincible = HURT_INVINCIBLE
+			return true
 	else:
 		hearts -= 1
 		hearts_changed.emit(hearts)
@@ -480,6 +602,8 @@ func hurt(from: Vector2) -> bool:
 			died.emit()
 			return true
 	invincible = HURT_INVINCIBLE
+	if riding > 0.0:
+		return true                            # flying stages: no knock-back off the cloud
 	_stun = 0.32
 	_rel_vx = dir * 200.0
 	_carry_vx = 0.0
@@ -509,7 +633,7 @@ func teleport(pos: Vector2, invincible_time := 0.0) -> void:
 	_was_on_floor = true
 	prev_feet_y = pos.y
 	invincible = invincible_time
-	if riding > 0.0 or _cloud_back.visible:
+	if (riding > 0.0 or _cloud_back.visible) and not endless_cloud:
 		riding = 0.0
 		_cloud_back.visible = false
 		_cloud_front.visible = false

@@ -1,11 +1,14 @@
 class_name Hud
 extends CanvasLayer
-## In-game overlay: hearts, the current power-up, star counter, the three gems
-## and the pause button; under the hearts the power-ups kept for later (tap one
-## to use it); and the boss's health bar during a boss fight.
+## In-game overlay: hearts, the current power-up and boosts, star counter, the
+## three gems and the pause button; under the hearts the things kept for later
+## (tap one to use it); the boss's health bar during a boss fight; the clock on
+## replays (time trophy); the "I'll do it myself" button while the robot plays;
+## and a red warning at the left edge when the storm of a chase stage is close.
 
 signal pause_pressed
 signal item_pressed(kind: int)
+signal stop_robot_pressed
 
 var _margin: MarginContainer
 var _hearts: Array[TextureRect] = []
@@ -20,6 +23,13 @@ var _item_counts: Array[Label] = []
 var _boss_box: VBoxContainer
 var _boss_fill: ColorRect
 var _boss_back: Panel
+var _boosts := {}
+var _timer_box: HBoxContainer
+var _timer_label: Label
+var _par := 0.0
+var _robot_box: VBoxContainer
+var _storm_edge: ColorRect
+var _storm_on := false
 
 
 func _ready() -> void:
@@ -45,6 +55,11 @@ func _ready() -> void:
 	_power_icon = UI.texture_rect("items/mushroom_big.svg", 50)
 	_power_icon.visible = false
 	bar.add_child(_power_icon)
+	for kind: int in [Game.KIND_CANDY, Game.KIND_MAGNET]:
+		var boost := UI.texture_rect(Game.ITEM_ICONS[kind - 1], 46)
+		boost.visible = false
+		bar.add_child(boost)
+		_boosts[kind] = boost
 	bar.add_child(_gap(18))
 	bar.add_child(UI.texture_rect("items/star.svg", 48))
 	_star_label = UI.label("0", 36, Color.WHITE, 10)
@@ -71,7 +86,7 @@ func _ready() -> void:
 	_item_row.add_theme_constant_override("separation", 10)
 	rows.add_child(_item_row)
 	for i in Game.ITEM_KINDS.size():
-		var b := UI.button("", UI.CREAM, "", 24, Vector2(96, 62))
+		var b := UI.button("", UI.CREAM, "", 24, Vector2(92, 62))
 		b.focus_mode = Control.FOCUS_NONE
 		var icon := UI.texture_rect(Game.ITEM_ICONS[i], 44)
 		icon.position = Vector2(8, 5)
@@ -117,6 +132,50 @@ func _ready() -> void:
 	_boss_fill.size = Vector2(370, 16)
 	_boss_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_back.add_child(_boss_fill)
+
+	# Time trial clock (only on replays of a finished level).
+	_timer_box = HBoxContainer.new()
+	_timer_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_timer_box.offset_left = -170
+	_timer_box.offset_right = 170
+	_timer_box.offset_top = 22
+	_timer_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_timer_box.add_theme_constant_override("separation", 8)
+	_timer_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_timer_box.visible = false
+	add_child(_timer_box)
+	var clock := UI.texture_rect("ui/badge_trophy.svg", 44)
+	_timer_box.add_child(clock)
+	_timer_label = UI.label("0:00", 34, Color.WHITE, 10)
+	_timer_box.add_child(_timer_label)
+
+	# While the robot plays: a badge and the button to take over again.
+	_robot_box = VBoxContainer.new()
+	_robot_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_robot_box.offset_left = -170
+	_robot_box.offset_right = 170
+	_robot_box.offset_top = -150
+	_robot_box.offset_bottom = -24
+	_robot_box.alignment = BoxContainer.ALIGNMENT_END
+	_robot_box.add_theme_constant_override("separation", 6)
+	_robot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_robot_box.visible = false
+	add_child(_robot_box)
+	var robot_label := UI.label("机器人帮你玩中…", 28, Color.WHITE, 10)
+	robot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_robot_box.add_child(robot_label)
+	var take_over := UI.button("我自己来", UI.ORANGE, "play", 30, Vector2(260, 72))
+	take_over.focus_mode = Control.FOCUS_NONE
+	take_over.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	take_over.pressed.connect(func() -> void: stop_robot_pressed.emit())
+	_robot_box.add_child(take_over)
+
+	_storm_edge = ColorRect.new()
+	_storm_edge.color = Color(1.0, 0.25, 0.2, 0.0)
+	_storm_edge.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	_storm_edge.offset_right = 26
+	_storm_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_storm_edge)
 
 	_banner = UI.label("", 50, Color.WHITE, 16)
 	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -170,6 +229,46 @@ func _refresh_items() -> void:
 		_item_counts[i].text = "×%d" % n
 		any = any or n > 0
 	_item_row.visible = any
+
+
+## A boost (candy / magnet) started (`seconds` > 0) or ran out (0).
+func set_boost(kind: int, seconds: float) -> void:
+	var icon: TextureRect = _boosts.get(kind)
+	if icon == null:
+		return
+	icon.visible = seconds > 0.0
+	if icon.visible:
+		_pop(icon)
+
+
+func show_timer(par: float, best: float) -> void:
+	_par = par
+	_timer_box.visible = true
+	if best > 0.0:
+		_timer_box.tooltip_text = "最好成绩 %s" % clock_text(best)
+
+
+func set_time(seconds: float) -> void:
+	_timer_label.text = "%s / %s" % [clock_text(seconds), clock_text(_par)]
+	_timer_label.add_theme_color_override("font_color", Color.WHITE if seconds <= _par else Color("#FFB3B3"))
+
+
+static func clock_text(seconds: float) -> String:
+	var s := int(ceil(seconds))
+	return "%d:%02d" % [s / 60, s % 60]
+
+
+func set_robot(on: bool) -> void:
+	_robot_box.visible = on
+
+
+func set_storm_warning(on: bool) -> void:
+	_storm_on = on
+
+
+func _process(_delta: float) -> void:
+	var a := (0.35 + 0.25 * sin(Time.get_ticks_msec() * 0.012)) if _storm_on else 0.0
+	_storm_edge.color.a = move_toward(_storm_edge.color.a, a, 0.08)
 
 
 func hide_gems() -> void:

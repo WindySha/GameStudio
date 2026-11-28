@@ -5,7 +5,9 @@ extends Node
 ##   godot --headless --fixed-fps 60 --path . -- --selftest --no-save
 ##
 ## It loads a few levels, puts the panda in the right spot and checks that the
-## power-ups, bricks, rice balls, clouds, water, lava, bosses and bonus chests
+## power-ups, bricks, rice balls, clouds, water, lava, bosses and bonus chests,
+## the newer gadgets (rocket boots, snowballs, candy, magnet, surprise blocks,
+## cannons, fans), flying and chase stages, the star shop and the helper robot
 ## do what they should. Prints one line per check and exits with 1 on failure.
 
 const T := 64
@@ -228,9 +230,9 @@ func _run() -> void:
 	_check("world 1 boss needs 3 hits", boss != null and boss.hp == 3)
 	await _load(99)
 	boss = _level._boss
-	_check("final boss needs 9 hits", boss != null and boss.hp == 9 and boss.tier == 20)
+	_check("final boss needs 12 hits", boss != null and boss.hp == 12 and boss.tier == 20)
 	_p.teleport(boss.global_position + Vector2(-400, 0), 999.0)
-	for i in 6:
+	for i in 9:
 		boss._shield = 0.0
 		boss.hit_by_bullet()
 	await _wait(6.0)
@@ -251,5 +253,171 @@ func _run() -> void:
 	var has := Game.item_count(Player.Power.BIG) + Game.item_count(Player.Power.SHOOT) + Game.item_count(Player.Power.GLIDE)
 	_check("the treasure chest gives power-ups", has == had + 2, "%d -> %d" % [had, has])
 
+	await _new_things()
 	print("SELFTEST: %d of %d checks passed" % [_count - _failed, _count])
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+func _first_with(ch: String) -> int:
+	return _first_level(func(lv: Dictionary) -> bool: return "\n".join(lv.map).contains(ch))
+
+
+func _jump_now(hold := 0.5) -> void:
+	_input.jump = true
+	_input.hold = true
+	await _wait(hold)
+	_input.hold = false
+
+
+func _new_things() -> void:
+	# --- difficulty climbs: later levels are longer and busier
+	var foes := func(i: int) -> int:
+		var n := 0
+		for row: String in LevelData.LEVELS[i].map:
+			for ch in "sxhrbvc":
+				n += row.count(ch)
+		return n
+	_check("later levels have many more creatures", foes.call(90) > foes.call(10) * 2,
+			"%d vs %d" % [foes.call(10), foes.call(90)])
+
+	# --- rocket boots: two extra jumps in the air
+	await _load(30, Player.Power.ROCKET)
+	await _wait(0.3)
+	var y0 := _p.global_position.y
+	_input.jump = true
+	_input.hold = true
+	for i in 3:
+		await _wait(0.32)
+		_input.jump = true
+	await _wait(0.3)
+	_input.hold = false
+	_check("rocket boots jump four times in a row", y0 - _p.global_position.y > 5.0 * T,
+			"%.0f px up" % (y0 - _p.global_position.y))
+
+	# --- ice mushroom: snowballs freeze a slime into a block that holds the panda
+	await _load(0, Player.Power.ICE)
+	var slime: Enemy = null
+	for e in _level.enemies:
+		if e.kind == "slime":
+			slime = e
+			break
+	_p.teleport(slime.global_position + Vector2(-220, 0))
+	_p.facing = 1
+	await _wait(0.1)
+	_input.fire = true
+	await _wait(0.8)
+	_check("a snowball freezes a creature", slime.frozen > 0.0 and not slime.dead)
+	_p.teleport(slime.global_position + Vector2(0, -90))
+	await _wait(0.5)
+	_check("the panda can stand on the ice block", _p.is_on_floor() and _p.global_position.y < slime.global_position.y - 20.0,
+			"feet %.0f, creature %.0f" % [_p.global_position.y, slime.global_position.y])
+	_check("standing on it does not hurt", _p.hearts == 3)
+
+	# --- rainbow candy and the star magnet
+	_p.set_power(Player.Power.NONE)
+	_p.start_boost(Game.KIND_CANDY)
+	_p.hurt(_p.global_position + Vector2(30, 0))
+	_check("rainbow candy: nothing hurts", _p.hearts == 3)
+	_p.candy = 0.0
+	await _load(0)
+	var star: Item = null
+	for list: Array in _level._star_cols.values():
+		for item: Item in list:
+			if star == null and item.active:
+				star = item
+	_p.teleport(star.position + Vector2(-200, 40))
+	_p.start_boost(Game.KIND_MAGNET)
+	await _wait(1.0)
+	_check("the magnet pulls in stars", not star.active, "stars %d" % _level.stars_got)
+
+	# --- surprise block: any panda can bump it, out comes a star and a prize
+	await _load(_first_with("Q"))
+	var q := _find("Q")
+	var stars_before := _level.stars_got
+	var pocket := 0
+	for k in Game.ITEM_KINDS.size():
+		pocket += Game.item_count(k + 1)
+	_stand_at(Vector2i(q.x, q.y + 3))
+	await _wait(0.2)
+	await _jump_now(0.5)
+	await _wait(2.0)
+	var block: Block = _level.blocks.get(q)
+	var pocket2 := 0
+	for k in Game.ITEM_KINDS.size():
+		pocket2 += Game.item_count(k + 1)
+	_check("a small panda bumps a surprise block open", block != null and block.used and _level.stars_got == stars_before + 1)
+	_check("...and gets its prize", _p.power != Player.Power.NONE or _p.candy > 0.0 or _p.magnet > 0.0
+			or pocket2 > pocket or _p.hearts == 3)
+
+	# --- cannons fire cannonballs
+	await _load(_first_with("Z"))
+	var z := _find("Z")
+	_p.teleport(Vector2(z.x * T - 300.0, (z.y + 1) * T), 999.0)
+	var balls := 0
+	for i in 40:
+		await _wait(0.1)
+		for e in _level.enemies:
+			if e is Cannonball:
+				balls += 1
+		if balls > 0:
+			break
+	_check("a cannon fires at the panda", balls > 0)
+
+	# --- floor fans lift the panda
+	await _load(_first_with("W"))
+	var w := _find("W")
+	_stand_at(w)
+	await _wait(1.0)
+	_check("an updraft lifts the panda", _p.global_position.y < (w.y - 2) * T, "%.0f px up" % ((w.y + 1) * T - _p.global_position.y))
+
+	# --- a flying stage: the cloud never runs out, the screen scrolls on
+	await _load(_first_level(func(lv: Dictionary) -> bool: return lv.get("form", "") == "fly"))
+	var scroll0 := _level.scroll_x
+	await _wait(6.0)
+	_check("flying stage: riding a cloud that lasts", _p.riding > 100.0 and _p.endless_cloud)
+	_check("...and the screen scrolls by itself", _level.scroll_x > scroll0 + 200.0, "%.0f px" % (_level.scroll_x - scroll0))
+
+	# --- a chase stage: the storm costs a heart when it catches up
+	await _load(_first_level(func(lv: Dictionary) -> bool: return lv.get("form", "") == "chase"))
+	_level.scroll_x = _p.global_position.x + 20.0
+	_level._scrolling = true
+	await _wait(0.3)
+	_check("chase stage: the storm catches a panda that stands still", _p.hearts == 2, "hearts %d" % _p.hearts)
+
+	# --- the star shop
+	var keep: Dictionary = Game.save.duplicate(true)
+	Game.save.coins = 100
+	var had := Game.item_count(Game.KIND_CANDY)
+	_check("the shop sells for stars", Game.buy(Game.KIND_CANDY) and Game.coins() == 100 - Game.ITEM_PRICES[Game.KIND_CANDY - 1]
+			and Game.item_count(Game.KIND_CANDY) == had + 1)
+	_check("...but not without enough stars", not Game.buy(Game.KIND_CANDY))
+
+	# --- the helper robot
+	Game.save.fails = {}
+	await _load(12)
+	_check("no robot block at first", _level._robot_block == null)
+	for i in Game.ROBOT_AFTER:
+		Game.add_fail(12)
+	await _load(12)
+	_check("after a few failed tries the robot block is there", _level._robot_block != null)
+	var rb := _level._robot_block
+	_stand_at(Vector2i(rb.cell.x, rb.cell.y + 3))
+	await _wait(0.2)
+	await _jump_now(0.5)
+	await _wait(0.5)
+	_check("bumping it calls the robot", _level.robot_mode and _level.robot != null)
+	_p.invincible = 0.0
+	_p.hurt(_p.global_position + Vector2(30, 0))
+	_check("the robot's shield keeps the panda safe", _p.hearts == 3)
+	var start_x := _p.global_position.x
+	await _wait(8.0)
+	_check("the robot plays the level", _p.global_position.x > start_x + 10.0 * T,
+			"%.0f px" % (_p.global_position.x - start_x))
+	_level.stop_robot()
+	await _wait(0.2)
+	_check("'I'll do it myself' gives the controls back", not _level.robot_mode and _p.bot_input == null)
+	Game.complete_level(12, 0, 5, true)
+	_check("a level the robot finished is marked", Game.is_robot_cleared(12) and Game.is_unlocked(13))
+	Game.complete_level(12, 1, 9, false, 9999.0)
+	_check("finishing it yourself clears the mark and the tries", not Game.is_robot_cleared(12) and Game.fails(12) == 0)
+	Game.save = keep

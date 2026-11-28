@@ -1,22 +1,36 @@
 class_name Bot
 extends Node
-## Auto-play bot used to smoke-test the levels (developer tool, never active in
-## normal play). It runs to the right and reacts to what is in front of it:
+## The auto-play bot. It runs to the right and reacts to what is in front of it:
 ## jumps pits, walls, spikes and creatures, waits for moving platforms, swims
-## through water by following a flood-fill towards the goal, throws rice balls
-## when it can, and keeps bouncing on bosses.
+## through water by following a flood-fill towards the goal, flies along a path
+## in flying stages, throws rice balls when it can, and keeps bouncing on bosses.
 ##
-##   godot --headless --fixed-fps 60 --path . -- --autoplay [--from=N] [--to=N] --no-save
-##
-## For every level it prints whether it reached the balloon, how long it took
-## and how often it got hurt, then exits with a summary.
+## Two jobs:
+##  * In the game it drives the panda while the helper robot is out (`assist`):
+##    then the robot also zaps creatures ahead and, whenever the panda gets
+##    stuck or falls, carries it along a path past the trouble - so the level
+##    always gets finished.
+##  * As a developer tool it smoke-tests the levels (`report`):
+##      godot --headless --fixed-fps 60 --path . -- --autoplay [--from=N] [--to=N] --no-save
+##      godot --headless --fixed-fps 60 --path . -- --robot [--from=N] [--to=N] --no-save
+##    --autoplay plays on its own (a rough measure of difficulty), --robot calls
+##    the helper robot at the start of every level (it must finish them all).
+##    For every level it prints whether it reached the balloon, how long it took
+##    and how often it got hurt, then exits with a summary.
 
 const T := 64
 const GIVE_UP_AFTER := 240.0
+## Robot: seconds without progress before it carries the panda.
+const STUCK_CARRY := 4.0
 
 static var results: Array = []
 
 var level: Level
+## Helper-robot mode (zap, carry, never hurt).
+var assist := false
+## Print a result line when the level ends and move on to the next one (tests).
+var report := true
+var robot: RobotHelper
 var _p: Player
 var _input := {"x": 0.0, "jump": false, "hold": false, "fire": false, "down": false}
 ## Swimming: steps to the goal for every cell that can be swum through.
@@ -35,6 +49,11 @@ var _last_hearts := 3
 var _done := false
 var _trace_t := 0.0
 var _trace_hearts := 3
+var _zap_cd := 0.5
+var _carry_soon := false
+var _carries := 0
+var _path_t := 0.0
+var _path: Array[Vector2i] = []
 
 
 func _ready() -> void:
@@ -114,15 +133,28 @@ func _jump(hold_time := 0.5) -> void:
 	_hold = hold_time
 
 
+## The level put the panda back after a fall (robot mode): carry it next time round.
+func on_fell() -> void:
+	_carry_soon = true
+
+
 func _physics_process(delta: float) -> void:
 	if _done:
 		return
 	if level.state == "win":
-		_finish(true)
+		if report:
+			_finish(true)
 		return
 	_time += delta
-	if _time > GIVE_UP_AFTER:
+	if report and _time > GIVE_UP_AFTER:
 		_finish(false)
+		return
+	if robot and robot.carrying:
+		_input.x = 0.0
+		_input.hold = false
+		_input.jump = false
+		_best_x = maxf(_best_x, _p.global_position.x)
+		_stuck = 0.0
 		return
 	_hold -= delta
 	_input.hold = _hold > 0.0
@@ -150,6 +182,8 @@ func _physics_process(delta: float) -> void:
 		_stuck = 0.0
 	else:
 		_stuck += delta
+	if assist and _assist(delta, px):
+		return
 	if _stuck > 9.0 and not _p.swimming:
 		_stuck = 0.0
 		_panic = 1.5
@@ -163,7 +197,9 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var boss := _boss()
-	if _p.riding > 0.0:
+	if level.form == "fly":
+		_fly_path(px, py, delta)
+	elif _p.riding > 0.0:
 		_fly(cx, cy)
 	elif _p.swimming:
 		_swim(cx, int(floor((py - 31.0) / T)), px, py, delta)
@@ -388,11 +424,169 @@ func _fight(boss: Boss, px: float, py: float) -> void:
 		_jump(0.5)                                   # about to land beside it: jump again to get on top
 
 
+# ------------------------------------------------------------------ robot --
+
+## Robot extras: zap what is ahead, and carry the panda when it is stuck.
+## Returns true when it took over this tick.
+func _assist(delta: float, px: float) -> bool:
+	_zap_cd -= delta
+	if robot and _zap_cd <= 0.0:
+		var target := _zap_target(px)
+		if target:
+			robot.zap(target)
+			_zap_cd = 1.1 if target is Boss else 0.45
+	var fighting := _boss() != null
+	var limit := STUCK_CARRY * (3.0 if fighting else 1.0) * (0.75 if level.form == "fly" else 1.0)
+	if _carry_soon or _stuck > limit:
+		_carry_soon = false
+		_stuck = 0.0
+		_carry()
+		return true
+	return false
+
+
+func _zap_target(px: float) -> Enemy:
+	var pc := _p.center()
+	var best: Enemy = null
+	var best_d := INF
+	for e in level.enemies:
+		if not is_instance_valid(e) or e.dead or e is Ember or e.frozen > 0.0:
+			continue
+		var c := e.center()
+		var ahead := c.x - px
+		if e is Boss:
+			if absf(ahead) < 700.0 and e._shield <= 0.0 and absf(c.y - pc.y) < 420.0:
+				return e
+			continue
+		if ahead > -60.0 and ahead < 430.0 and absf(c.y - pc.y) < 230.0 and absf(ahead) < best_d:
+			best = e
+			best_d = absf(ahead)
+	return best
+
+
+## Picks the panda up and flies it along a path to the next good spot ahead.
+func _carry() -> void:
+	if robot == null:
+		return
+	_carries += 1
+	var from := _cell_of(_p.global_position)
+	var goal := _target_cell()
+	var path := find_path(from, goal)
+	var points := PackedVector2Array()
+	if path.size() >= 2:
+		var stop := _drop_index(path, from)
+		for i in range(1, stop + 1):
+			var c: Vector2i = path[i]
+			points.append(Vector2(c.x * T + T * 0.5, (c.y + 1) * T - 1.0))
+	else:
+		# No way through the grid (should not happen): hop over to solid ground further on.
+		var dest := level._air_spot(_p.global_position.x + 6 * T, _p.global_position.y) if level.form == "fly" \
+				else level._ground_spot(_p.global_position.x + 6 * T)
+		points.append(_p.global_position + Vector2(0, -3 * T))
+		points.append(dest + Vector2(0, -3 * T))
+		points.append(dest)
+	robot.carry(points)
+
+
+func _cell_of(feet: Vector2) -> Vector2i:
+	return Vector2i(int(floor(feet.x / T)), int(floor((feet.y - 20.0) / T)))
+
+
+## Where the robot is heading: the balloon, or the boss while it is still around.
+func _target_cell() -> Vector2i:
+	if level.goal and level.goal.active:
+		return _cell_of(level.goal.global_position)
+	var boss: Boss = null
+	for e in level.enemies:
+		if is_instance_valid(e) and e is Boss and not e.dead:
+			boss = e
+	if boss:
+		return _cell_of(Vector2(boss._min_x, boss._floor_y))
+	if level.goal:
+		return _cell_of(level.goal.global_position)
+	return Vector2i(level.cols - 2, 1)
+
+
+## How far along the path to carry: to the furthest safe place to stand within
+## a short hop (or to the end).
+func _drop_index(path: Array[Vector2i], from: Vector2i) -> int:
+	var last := path.size() - 1
+	if level.form == "fly":
+		return mini(last, 10)
+	var best := -1
+	for i in range(1, mini(last, 16) + 1):
+		var c: Vector2i = path[i]
+		if c.x >= from.x + 3 and _standable(c):
+			best = i
+	if best < 0:
+		for i in range(mini(last, 28), 0, -1):
+			if _standable(path[i]) and path[i].x > from.x:
+				return i
+		return mini(last, 16)
+	return best
+
+
+func _standable(c: Vector2i) -> bool:
+	return level.is_floor(c.x, c.y + 1) and not level.is_solid(c.x, c.y) and level.cell(c.x, c.y) != "^" \
+			and level.cell(c.x, c.y + 1) != "~" and level.is_floor(c.x - 1, c.y + 1) and level.is_floor(c.x + 1, c.y + 1) \
+			and not level.in_water(Vector2(c.x * T + 32.0, c.y * T + 32.0)) \
+			and not (level.liquid == "lava" and (c.y + 1) * T > level.liquid_y)
+
+
+## Shortest way through open cells (no rock, spikes or lava) from a to b.
+func find_path(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var came := {a: a}
+	var todo: Array[Vector2i] = [a]
+	var at := 0
+	while at < todo.size():
+		var c := todo[at]
+		at += 1
+		if c == b:
+			break
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0)]:
+			var n := c + d
+			if came.has(n) or n.x < 0 or n.y < 0 or n.x >= level.cols or n.y >= level.rows:
+				continue
+			if level.is_solid(n.x, n.y) or level.cell(n.x, n.y) == "^" \
+					or (level.liquid == "lava" and n.y * T + 40.0 > level.liquid_y):
+				continue
+			came[n] = c
+			todo.append(n)
+	if not came.has(b):
+		return out
+	var c := b
+	while c != a:
+		out.push_front(c)
+		c = came[c]
+	out.push_front(a)
+	return out
+
+
+## Flying stages: follow a path through the gaps towards the balloon.
+func _fly_path(px: float, py: float, delta: float) -> void:
+	_path_t -= delta
+	var here := _cell_of(Vector2(px, py))
+	if _path_t <= 0.0 or _path.is_empty():
+		_path_t = 0.35
+		_path = find_path(here, _target_cell())
+	var centre := Vector2(px, py - Player.HEIGHT * 0.5)
+	var want := Vector2(px + 200.0, centre.y)
+	if _path.size() > 1:
+		var k := mini(3, _path.size() - 1)
+		var c: Vector2i = _path[k]
+		want = Vector2(c.x * T + T * 0.5, c.y * T + T * 0.5)
+	_input.x = signf(want.x - centre.x) if absf(want.x - centre.x) > 10.0 else 0.0
+	_input.hold = want.y < centre.y - 12.0
+	_hold = 0.05 if _input.hold else 0.0
+	_input.down = want.y > centre.y + 12.0
+
+
 func _finish(won: bool) -> void:
 	_done = true
 	var line := "BOT level %2d %s %-6s %s  time=%5.1fs  hurt=%d  out_of_hearts=%d  unstuck=%d  stars=%d/%d  gems=%d%s" % [
 		Game.current_level + 1, Game.level_label(Game.current_level), level.data.name,
-		"OK  " if won else "FAIL", _time, _hurts, _deaths, _panics, level.stars_got, level.stars_total,
+		("ROBOT-OK carried=%d " % _carries if assist else "OK  ") if won else "FAIL", _time, _hurts, _deaths, _panics, level.stars_got, level.stars_total,
 		(level.gems & 1) + ((level.gems >> 1) & 1) + ((level.gems >> 2) & 1),
 		"" if won else "  stopped at column %d" % int(_best_x / T)]
 	print(line)

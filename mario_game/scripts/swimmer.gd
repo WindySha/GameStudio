@@ -33,9 +33,9 @@ func center() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
-	if dead or not level.is_awake(origin.x):
+	if dead or not level.is_awake(origin.x) or _tick_frozen(delta):
 		return
-	_t += delta
+	_t += delta * speed_scale()
 	var a := _t * TAU / period
 	if vertical:
 		global_position = origin + Vector2(sin(_t * 1.3) * 6.0, sin(a) * travel)

@@ -7,11 +7,20 @@ const SAVE_PATH := "user://save.json"
 const LEVELS_PER_WORLD := 5
 ## Gems needed in a world (out of 15) to open its bonus stage.
 const BONUS_GEMS := 8
-## Power-ups that can be kept for later: index = Player.Power - 1.
-const ITEM_KINDS: Array[String] = ["big", "shoot", "glide"]
-const ITEM_NAMES: Array[String] = ["大力菇", "弹弹菇", "滑翔叶"]
-const ITEM_ICONS: Array[String] = ["items/mushroom_big.svg", "items/mushroom_shoot.svg", "items/leaf.svg"]
+## Things that can be kept in the pocket: index = kind - 1. Kinds 1-5 are the
+## Player.Power values (they change the panda); 6 and 7 are short boosts.
+const ITEM_KINDS: Array[String] = ["big", "shoot", "glide", "rocket", "ice", "candy", "magnet"]
+const ITEM_NAMES: Array[String] = ["大力菇", "弹弹菇", "滑翔叶", "火箭靴", "雪花菇", "彩虹糖", "星星磁铁"]
+const ITEM_ICONS: Array[String] = ["items/mushroom_big.svg", "items/mushroom_shoot.svg", "items/leaf.svg",
+		"items/rocket.svg", "items/mushroom_ice.svg", "items/candy.svg", "items/magnet.svg"]
+## What each one costs in the star shop.
+const ITEM_PRICES: Array[int] = [30, 40, 40, 60, 60, 80, 50]
+const KIND_CANDY := 6
+const KIND_MAGNET := 7
 const ITEM_MAX := 9
+## After this many failed tries at a level, a robot block appears that lets a
+## helper robot finish the level.
+const ROBOT_AFTER := 3
 ## Where the five worlds of version 1.0 sit among the twenty worlds of version 2.
 const V1_WORLDS: Array[int] = [0, 2, 4, 6, 10]
 
@@ -34,8 +43,9 @@ void fragment() {
 
 var current_level := 0
 var select_world := 0
-var save := {"version": 2, "unlocked": 1, "levels": {}, "music": true, "sfx": true,
-		"items": {"big": 0, "shoot": 0, "glide": 0}}
+var save := {"version": 3, "unlocked": 1, "levels": {}, "music": true, "sfx": true,
+		"items": {"big": 0, "shoot": 0, "glide": 0, "rocket": 0, "ice": 0, "candy": 0, "magnet": 0},
+		"coins": 0, "fails": {}}
 ## The power-up the panda carries from one level into the next (not saved).
 var carry_power := 0
 ## Developer switches parsed from the command line (after `--`); empty in normal play.
@@ -148,29 +158,119 @@ func best_stars(level: int) -> int:
 	return int(rec.stars) if rec != null else 0
 
 
-## Records a finished level. Gems accumulate across attempts.
-func complete_level(level: int, gems: int, stars: int) -> void:
+## Records a finished level. Gems accumulate across attempts. `by_robot` marks a
+## level the helper robot finished; finishing it yourself later clears the mark.
+## `seconds` is how long the run took (0 = not timed). Returns true when that was
+## a new best time under the level's target time (a trophy).
+func complete_level(level: int, gems: int, stars: int, by_robot := false, seconds := 0.0) -> bool:
 	var key := str(level)
+	var existed: bool = save.levels.has(key)
 	var rec: Dictionary = save.levels.get(key, {"gems": 0, "stars": 0})
 	rec.gems = int(rec.gems) | gems
 	rec.stars = maxi(int(rec.stars), stars)
+	var trophy := false
+	if by_robot:
+		if not existed:
+			rec["robot"] = true
+	else:
+		rec.erase("robot")
+		save.fails.erase(key)
+		if seconds > 0.0:
+			var best := float(rec.get("time", 0.0))
+			if best <= 0.0 or seconds < best:
+				rec["time"] = snappedf(seconds, 0.1)
+				trophy = seconds <= par_time(level) and not has_trophy(level)
+			if seconds <= par_time(level):
+				rec["trophy"] = true
 	save.levels[key] = rec
 	if not is_bonus(level):
 		save.unlocked = clampi(maxi(int(save.unlocked), level + 2), 1, level_count())
 	write_save()
+	return trophy
+
+
+func is_robot_cleared(level: int) -> bool:
+	var rec: Variant = save.levels.get(str(level))
+	return rec != null and bool(rec.get("robot", false))
+
+
+func has_trophy(level: int) -> bool:
+	var rec: Variant = save.levels.get(str(level))
+	return rec != null and bool(rec.get("trophy", false))
+
+
+func best_time(level: int) -> float:
+	var rec: Variant = save.levels.get(str(level))
+	return float(rec.get("time", 0.0)) if rec != null else 0.0
+
+
+## Target time for the trophy (set by the level generator).
+func par_time(level: int) -> float:
+	return float(LevelData.LEVELS[level].get("par", 999))
+
+
+func trophy_count() -> int:
+	var n := 0
+	for i in level_count():
+		if has_trophy(i):
+			n += 1
+	return n
+
+
+# ------------------------------------------------------------------- fails --
+
+## Counts a failed try (out of hearts, or giving up) at a level.
+func add_fail(level: int) -> void:
+	if is_bonus(level):
+		return
+	save.fails[str(level)] = fails(level) + 1
+	write_save()
+
+
+func fails(level: int) -> int:
+	return int(save.fails.get(str(level), 0))
+
+
+func robot_offered(level: int) -> bool:
+	return not is_bonus(level) and (fails(level) >= ROBOT_AFTER or debug.has("robot-block"))
+
+
+# ------------------------------------------------------------------- coins --
+
+## Stars brought home from a level go into the shop money box.
+func add_coins(amount: int) -> void:
+	save.coins = maxi(0, int(save.coins) + amount)
+	write_save()
+
+
+func coins() -> int:
+	return int(save.coins)
+
+
+func buy(kind: int) -> bool:
+	var price := ITEM_PRICES[kind - 1]
+	if coins() < price or item_count(kind) >= ITEM_MAX:
+		return false
+	save.coins = coins() - price
+	add_item(kind)
+	return true
 
 
 func reset_progress() -> void:
 	save.unlocked = 1
 	save.levels = {}
-	save.items = {"big": 0, "shoot": 0, "glide": 0}
+	save.items = {}
+	for kind: String in ITEM_KINDS:
+		save.items[kind] = 0
+	save.coins = 0
+	save.fails = {}
 	carry_power = 0
 	write_save()
 
 
 # ------------------------------------------------------------------- items --
 
-## `kind` is a Player.Power value (1 = big, 2 = shoot, 3 = glide).
+## `kind` 1-5 is a Player.Power value (big, shoot, glide, rocket, ice); 6 candy, 7 magnet.
 func item_count(kind: int) -> int:
 	return int(save.items.get(ITEM_KINDS[kind - 1], 0))
 
@@ -202,12 +302,13 @@ func _load_save() -> void:
 			continue
 		if parsed.has(key) and typeof(parsed[key]) == typeof(save[key]):
 			save[key] = parsed[key]
-		elif key == "unlocked" and parsed.has(key):
+		elif (key == "unlocked" or key == "coins") and parsed.has(key):
 			save[key] = int(parsed[key])
 	if not parsed.has("version"):
 		_migrate_v1()
 	for kind: String in ITEM_KINDS:
 		save.items[kind] = clampi(int(save.items.get(kind, 0)), 0, ITEM_MAX)
+	save.coins = maxi(0, int(save.coins))
 	save.unlocked = clampi(int(save.unlocked), 1, maxi(1, level_count()))
 
 
@@ -260,9 +361,8 @@ func _setup_input() -> void:
 	_add_action("jump", [KEY_SPACE, KEY_UP, KEY_W, KEY_Z, KEY_J, KEY_K], [JOY_BUTTON_A, JOY_BUTTON_B])
 	_add_action("move_down", [KEY_DOWN, KEY_S], [JOY_BUTTON_DPAD_DOWN], JOY_AXIS_LEFT_Y, 1.0)
 	_add_action("fire", [KEY_X, KEY_F, KEY_L, KEY_SHIFT], [JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_RIGHT_SHOULDER])
-	_add_action("item1", [KEY_1], [])
-	_add_action("item2", [KEY_2], [])
-	_add_action("item3", [KEY_3], [])
+	for i in ITEM_KINDS.size():
+		_add_action("item%d" % (i + 1), [KEY_1 + i], [])
 	_add_action("pause", [KEY_ESCAPE, KEY_P], [JOY_BUTTON_START])
 
 
@@ -422,7 +522,7 @@ func next_level() -> void:
 
 ## Developer shortcuts: `-- --level=3`, `-- --scene=select|ending`, `-- --shot=out.png [--frames=60]`.
 func _debug_start() -> void:
-	if debug.has("level") or debug.has("autoplay") or debug.has("selftest"):
+	if debug.has("level") or debug.has("autoplay") or debug.has("selftest") or debug.has("robot"):
 		current_level = clampi(int(debug.get("level", debug.get("from", "1"))) - 1, 0, all_count() - 1)
 		carry_power = int(debug.get("power", "0"))
 		get_tree().change_scene_to_file(SCENE_LEVEL)

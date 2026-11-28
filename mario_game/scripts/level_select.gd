@@ -1,6 +1,9 @@
 extends Node2D
 ## Level list: one page per world - its five levels (the fifth is the boss) and
 ## the bonus stage, which opens once enough of the world's gems are found.
+## Badges on a level: a robot (the helper robot finished it - try it yourself!)
+## or a trophy (finished fast enough). Top right: gems, trophies, the stars in
+## the money box and the star shop.
 
 const WORLD_COLORS: Array[Color] = [UI.GREEN, UI.ORANGE, UI.BLUE, UI.PURPLE, UI.PINK]
 
@@ -14,6 +17,8 @@ var _row: HBoxContainer
 var _dots: HBoxContainer
 var _prev: Button
 var _next: Button
+var _coins: Label
+var _shop: Shop
 
 
 func _ready() -> void:
@@ -42,6 +47,15 @@ func _ready() -> void:
 	ui.add_child(tally)
 	tally.add_child(UI.texture_rect("items/gem_1.svg", 46))
 	tally.add_child(UI.label("%d/%d" % [Game.total_gems(), Game.level_count() * 3], 34, Color.WHITE, 10))
+	tally.add_child(UI.texture_rect("ui/badge_trophy.svg", 46))
+	tally.add_child(UI.label("%d" % Game.trophy_count(), 34, Color.WHITE, 10))
+	tally.add_child(UI.texture_rect("items/star.svg", 46))
+	_coins = UI.label("%d" % Game.coins(), 34, Color.WHITE, 10)
+	tally.add_child(_coins)
+	var shop := UI.button("商店", UI.PINK, "shop", 30, Vector2(170, 72))
+	shop.focus_mode = Control.FOCUS_NONE
+	shop.pressed.connect(_open_shop)
+	tally.add_child(shop)
 
 	var column := VBoxContainer.new()
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -77,6 +91,19 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_layout)
 	_show_world(_world)
+	if Game.debug.has("shop"):
+		_open_shop.call_deferred()
+
+
+func _open_shop() -> void:
+	if _shop:
+		return
+	_shop = Shop.new()
+	_shop.closed.connect(func() -> void:
+		_shop = null
+		_coins.text = "%d" % Game.coins()
+		_show_world(_world))
+	add_child(_shop)
 
 
 func _layout() -> void:
@@ -170,6 +197,15 @@ func _level_button(level: int) -> Button:
 		for g in 3:
 			gem_row.add_child(UI.texture_rect("items/gem_%d.svg" % g if mask & (1 << g) else "items/gem_empty.svg", 38))
 		button.pressed.connect(func() -> void: Game.start_level(level))
+		var badge := ""
+		if Game.is_robot_cleared(level):
+			badge = "ui/badge_robot.svg"
+		elif Game.has_trophy(level):
+			badge = "ui/badge_trophy.svg"
+		if badge != "":
+			var mark := UI.texture_rect(badge, 50)
+			mark.position = Vector2(108, -12)
+			button.add_child(mark)
 	else:
 		var lock := UI.texture_rect("ui/icon_lock.svg", 64)
 		lock.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -213,6 +249,8 @@ func _bonus_button() -> Button:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _shop:
+		return
 	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		Game.goto_menu()
 

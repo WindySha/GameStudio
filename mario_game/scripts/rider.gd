@@ -23,7 +23,7 @@ func setup_rider(p_level: Level, pos: Vector2, difficulty: float) -> void:
 	position = pos
 	half_width = 34.0
 	height = 58.0
-	interval = lerpf(3.2, 1.8, clampf(difficulty, 0.0, 1.0))
+	interval = lerpf(3.0, 1.3, clampf(difficulty, 0.0, 1.0))
 	sprite = Fx.sprite("enemies/cloud_ride.svg")
 	add_child(sprite)
 	_body = Fx.sprite("enemies/rider.svg")
@@ -72,6 +72,12 @@ func _fire(p: Player) -> void:
 	shot.setup(level, global_position + Vector2(0, -30), Vector2(clampf(dx * 0.9, -260.0, 260.0), -230.0))
 	level.fx_layer.add_child(shot)
 	Audio.play_sfx("whoosh", -12.0, 1.8, 0.1)
+
+
+## A frozen cloud rider just tumbles out of its cloud.
+func hit_by_snowball() -> bool:
+	die()
+	return true
 
 
 func die() -> void:

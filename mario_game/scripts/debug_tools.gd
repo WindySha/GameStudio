@@ -7,7 +7,9 @@ extends Node
 ##   --pause / --win  open the pause menu / jump straight to the level-complete panel
 ##   --touch          show the on-screen touch buttons on a desktop
 ##   --autoplay       let a simple bot play every level and report (see scripts/bot.gd)
-##   --power=N        start with a power-up (1 big, 2 throw, 3 glide)
+##   --robot          call the helper robot at the start of every level and report
+##   --robot-block    always offer the robot block
+##   --power=N        start with a power-up (1 big, 2 throw, 3 glide, 4 rocket, 5 ice)
 ##   --selftest       run the scripted checks of scripts/selftest.gd and quit
 
 var level: Level
@@ -32,6 +34,8 @@ func _ready() -> void:
 		var bot := Bot.new()
 		bot.level = level
 		level.add_child(bot)
+	elif Game.debug.has("robot"):
+		level.start_robot.call_deferred()
 
 
 func _win_soon() -> void:

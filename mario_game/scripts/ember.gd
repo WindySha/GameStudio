@@ -39,6 +39,14 @@ func hit_by_bullet() -> bool:
 	return false
 
 
+func hit_by_snowball() -> bool:
+	return false
+
+
+func knocked_by_candy() -> bool:
+	return false
+
+
 func _physics_process(delta: float) -> void:
 	if not level.is_awake(column_x):
 		return
