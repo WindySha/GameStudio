@@ -133,8 +133,11 @@ func auto_play() -> void:
 	reset()
 	locked = true
 	board.queue_redraw()
-	for action in auto_steps():
-		await get_tree().create_timer(0.6).timeout
+	var steps := auto_steps()
+	# long solutions are shown faster, so a demonstration never takes much over half a minute
+	var pause := clampf(30.0 / maxf(1.0, steps.size()), 0.2, 0.6)
+	for action in steps:
+		await get_tree().create_timer(pause).timeout
 		if not is_inside_tree() or done:
 			return
 		Audio.sfx("move")

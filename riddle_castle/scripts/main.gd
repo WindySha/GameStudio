@@ -25,11 +25,18 @@ func _ready() -> void:
 	_fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fader)
 
-	if Game.args.has("--selftest") or Game.args.has("--autoplay") or Game.args.has("--resume") or Game.args.has("--fuzz"):
+	if Game.args.has("--selftest") or Game.args.has("--autoplay") or Game.args.has("--resume") or Game.args.has("--fuzz") or Game.args.has("--puzzles"):
 		_instant = true
 		var bot: Node = load("res://scripts/bot.gd").new()
 		bot.main = self
 		add_child(bot)
+		return
+	var puzzle_arg := Game.arg_value("--puzzle")
+	if puzzle_arg != "":
+		_instant = true
+		show_room(0)
+		_instant = false
+		screen.room.preview(puzzle_arg, int(Game.arg_value("--sample")))
 		return
 	var room_arg := Game.arg_value("--room")
 	if room_arg != "":
@@ -46,9 +53,11 @@ func _ready() -> void:
 		return
 	match Game.arg_value("--screen"):
 		"map":
-			show_map()
+			show_map(int(Game.arg_value("--chapter")) - 1)
 		"ending":
-			show_ending()
+			show_ending(1)
+		"finale":
+			show_ending(2)
 		_:
 			show_title()
 
@@ -57,8 +66,11 @@ func show_title() -> void:
 	_swap(load("res://scripts/title.gd").new())
 
 
-func show_map() -> void:
-	_swap(load("res://scripts/map.gd").new())
+## chapter: which chapter page to open (0-based); -1 = the one the player is working on.
+func show_map(chapter := -1) -> void:
+	var m: Control = load("res://scripts/map.gd").new()
+	m.chapter = chapter
+	_swap(m)
 
 
 func show_room(id: int) -> void:
@@ -67,8 +79,11 @@ func show_room(id: int) -> void:
 	_swap(s)
 
 
-func show_ending() -> void:
-	_swap(load("res://scripts/ending.gd").new())
+## kind 1 = the professor is free (end of chapter one), 2 = the Heart of Riddles (the end).
+func show_ending(kind := 1) -> void:
+	var e: Control = load("res://scripts/ending.gd").new()
+	e.kind = kind
+	_swap(e)
 
 
 func _swap(next: Control) -> void:

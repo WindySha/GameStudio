@@ -383,7 +383,7 @@ func open_pause() -> void:
 	panel.add_child(restart)
 	var home := UI.button("回到城堡大厅", Vector2(340, 74), Art.CREAM)
 	home.position = Vector2(90, 310)
-	home.pressed.connect(func() -> void: main.show_map())
+	home.pressed.connect(func() -> void: main.show_map(Game.chapter_of(room_id)))
 	panel.add_child(home)
 	_add_toggles(panel, Vector2(260, 440))
 
@@ -408,8 +408,13 @@ func _add_toggles(panel: Control, c: Vector2) -> void:
 func _open_win(stars: int, used: int) -> void:
 	_close_overlay()
 	_dim(Callable())
-	var last := room_id >= Game.ROOMS.size()
-	var panel := _panel(Vector2(640, 470), "逃脱成功！")
+	var ending := 0
+	if room_id == Game.ROOMS_PER_CHAPTER:
+		ending = 1
+	elif room_id >= Game.ROOMS.size():
+		ending = 2
+	var chapter_end := room_id % Game.ROOMS_PER_CHAPTER == 0 and ending == 0
+	var panel := _panel(Vector2(640, 470), "第%s章完成！" % ["一", "二", "三", "四", "五"][Game.chapter_of(room_id)] if chapter_end else "逃脱成功！")
 	panel.draw.connect(func() -> void:
 		for i in 3:
 			var c := Vector2(320 + (i - 1) * 120, 160 - (18 if i == 1 else 0))
@@ -421,13 +426,20 @@ func _open_win(stars: int, used: int) -> void:
 		Art.owl(panel, Vector2(70, 300), 0.9, "happy"))
 	var home := UI.button("回到大厅", Vector2(230, 78), Art.CREAM)
 	home.position = Vector2(70, 350)
-	home.pressed.connect(func() -> void: main.show_map())
+	home.pressed.connect(func() -> void: main.show_map(Game.chapter_of(room_id)))
 	panel.add_child(home)
-	var next := UI.button("去见教授" if last else "下一间密室", Vector2(250, 78), Art.GREEN)
+	var label := "下一间密室"
+	if ending == 1:
+		label = "去见教授"
+	elif ending == 2:
+		label = "打开谜语之心"
+	elif chapter_end:
+		label = "进入下一章"
+	var next := UI.button(label, Vector2(250, 78), Art.GREEN)
 	next.position = Vector2(330, 350)
 	next.pressed.connect(func() -> void:
-		if last:
-			main.show_ending()
+		if ending > 0:
+			main.show_ending(ending)
 		else:
 			main.show_room(room_id + 1))
 	panel.add_child(next)
@@ -468,7 +480,7 @@ func _close_overlay() -> void:
 func on_back() -> void:
 	if escaped:
 		if _overlay.get_child_count() > 0:
-			main.show_map()
+			main.show_map(Game.chapter_of(room_id))
 		return
 	if _overlay.get_child_count() > 0:
 		_close_overlay()

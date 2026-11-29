@@ -7,11 +7,24 @@ extends Node
 ##   --room N         jump straight into room N
 ##   --steps K        (with --room) play the first K walkthrough steps, then stop
 ##   --psteps M       (with --room/--steps) play M moves of the puzzle left open
-##   --screen NAME    start on "map" or "ending"
+##   --screen NAME    start on "map", "ending" (chapter one) or "finale" (the very end)
+##   --chapter C      (with --screen map) show chapter C (1-5)
+##   --puzzle PATH    open one puzzle in an empty room, e.g. --puzzle res://scripts/puzzles/lights.gd
+##   --sample K       (with --puzzle) use the puzzle's K-th sample parameters (default 0)
 ##   --unlock         every room is open
 ##   --no-save        never touch the save file
 
 const SAVE_PATH := "user://save.json"
+## Five chapters of six rooms. Each chapter is harder than the one before: the first is
+## for 8-year-olds, the last is a real challenge for grown-ups.
+const CHAPTERS := [
+	{"name": "救出教授", "level": "入门", "age": "8 岁+", "color": Color("c9773e")},
+	{"name": "城堡东翼", "level": "进阶", "age": "10 岁+", "color": Color("3fb6a0")},
+	{"name": "地下迷宫", "level": "挑战", "age": "12 岁+", "color": Color("7a68d8")},
+	{"name": "观星塔", "level": "困难", "age": "15 岁+", "color": Color("4d8fe8")},
+	{"name": "谜语之心", "level": "大师", "age": "成人挑战", "color": Color("d9624f")},
+]
+const ROOMS_PER_CHAPTER := 6
 const ROOMS := [
 	{"id": 1, "name": "教授的书房", "skill": "观察 · 数数 · 时间", "script": "res://scripts/rooms/room1.gd", "music": "room_a"},
 	{"id": 2, "name": "咕噜实验室", "skill": "称重 · 量水 · 找规律", "script": "res://scripts/rooms/room2.gd", "music": "room_a"},
@@ -19,6 +32,30 @@ const ROOMS := [
 	{"id": 4, "name": "海盗船舱", "skill": "逻辑推理 · 方向 · 过河", "script": "res://scripts/rooms/room4.gd", "music": "room_b"},
 	{"id": 5, "name": "星星号太空舱", "skill": "电路 · 数独 · 一笔画", "script": "res://scripts/rooms/room5.gd", "music": "room_c"},
 	{"id": 6, "name": "钟楼顶的秘密", "skill": "幻方 · 真假话 · 齿轮", "script": "res://scripts/rooms/room6.gd", "music": "room_c"},
+	{"id": 7, "name": "月光音乐室", "skill": "灯阵 · 节拍 · 琴键", "script": "res://scripts/rooms/room7.gd", "music": "room_a"},
+	{"id": 8, "name": "无声画廊", "skill": "数织 · 拼图 · 鉴定", "script": "res://scripts/rooms/room8.gd", "music": "room_b"},
+	{"id": 9, "name": "城堡大厨房", "skill": "分汤 · 配方 · 火柴", "script": "res://scripts/rooms/room9.gd", "music": "room_a"},
+	{"id": 10, "name": "玻璃温室", "skill": "水管 · 猜数 · 规律", "script": "res://scripts/rooms/room10.gd", "music": "room_c"},
+	{"id": 11, "name": "旧图书馆", "skill": "棋盘密码 · 推理 · 推车", "script": "res://scripts/rooms/room11.gd", "music": "room_b"},
+	{"id": 12, "name": "魔术师后台", "skill": "真假话 · 过桥 · 数独", "script": "res://scripts/rooms/room12.gd", "music": "room_c"},
+	{"id": 13, "name": "地窖储藏室", "skill": "挪箱子 · 称硬币 · 算式方阵", "script": "res://scripts/rooms/room13.gd", "music": "room_b"},
+	{"id": 14, "name": "废弃矿道", "skill": "跳格迷宫 · 灯阵 · 猜数", "script": "res://scripts/rooms/room14.gd", "music": "room_c"},
+	{"id": 15, "name": "地下码头", "skill": "推箱子 · 转盘 · 潮汐", "script": "res://scripts/rooms/room15.gd", "music": "room_a"},
+	{"id": 16, "name": "炼金工坊", "skill": "倒药水 · 逻辑门 · 不等式方阵", "script": "res://scripts/rooms/room16.gd", "music": "room_b"},
+	{"id": 17, "name": "石碑大厅", "skill": "拼音密码 · 推理 · 火柴", "script": "res://scripts/rooms/room17.gd", "music": "room_c"},
+	{"id": 18, "name": "机关中枢", "skill": "数织 · 数独 · 挪钢板", "script": "res://scripts/rooms/room18.gd", "music": "room_a"},
+	{"id": 19, "name": "钟表匠工坊", "skill": "转盘 · 跳棋 · 钟面角度", "script": "res://scripts/rooms/room19.gd", "music": "room_b"},
+	{"id": 20, "name": "地图室", "skill": "高楼 · 跳格 · 探险家推理", "script": "res://scripts/rooms/room20.gd", "music": "room_c"},
+	{"id": 21, "name": "天文台", "skill": "星座数织 · 灯阵 · 猜数", "script": "res://scripts/rooms/room21.gd", "music": "room_a"},
+	{"id": 22, "name": "电报室", "skill": "密码轮 · 逻辑门 · 九宫数独", "script": "res://scripts/rooms/room22.gd", "music": "room_b"},
+	{"id": 23, "name": "发明家实验室", "skill": "假硬币 · 倒药水 · 电路", "script": "res://scripts/rooms/room23.gd", "music": "room_c"},
+	{"id": 24, "name": "塔顶气象站", "skill": "铜马换位 · 挪货箱 · 算式方阵", "script": "res://scripts/rooms/room24.gd", "music": "room_a"},
+	{"id": 25, "name": "镜之回廊", "skill": "碎镜拼图 · 火柴 · 镜匠推理", "script": "res://scripts/rooms/room25.gd", "music": "room_b"},
+	{"id": 26, "name": "棋室", "skill": "骑士 · 宝石锁 · 杀手数独", "script": "res://scripts/rooms/room26.gd", "music": "room_c"},
+	{"id": 27, "name": "沙漏密室", "skill": "分沙 · 过桥 · 宝珠跳棋", "script": "res://scripts/rooms/room27.gd", "music": "room_a"},
+	{"id": 28, "name": "星图大殿", "skill": "数织 · 灯阵 · 高楼", "script": "res://scripts/rooms/room28.gd", "music": "room_b"},
+	{"id": 29, "name": "机械之心", "skill": "转盘 · 推箱子 · 逻辑门", "script": "res://scripts/rooms/room29.gd", "music": "room_c"},
+	{"id": 30, "name": "谜语之心", "skill": "终极推理 · 密码 · 全部本领", "script": "res://scripts/rooms/room30.gd", "music": "room_c"},
 ]
 
 var save := {"music": true, "sfx": true, "intro": false, "rooms": {}}
@@ -43,8 +80,42 @@ func arg_value(switch: String) -> String:
 	return ""
 
 
+## Room 0 is the puzzle sandbox used by the "--puzzle" debug switch.
 func room_info(id: int) -> Dictionary:
+	if id == 0:
+		return {"id": 0, "name": "谜题试玩", "skill": "", "script": "res://scripts/rooms/sandbox.gd", "music": "room_a"}
 	return ROOMS[id - 1]
+
+
+## Chapter index (0-based) of a room.
+func chapter_of(id: int) -> int:
+	return clampi((id - 1) / ROOMS_PER_CHAPTER, 0, CHAPTERS.size() - 1)
+
+
+func chapter_rooms(chapter: int) -> Array:
+	return ROOMS.slice(chapter * ROOMS_PER_CHAPTER, (chapter + 1) * ROOMS_PER_CHAPTER)
+
+
+func chapter_cleared(chapter: int) -> bool:
+	for room in chapter_rooms(chapter):
+		if not room_data(room.id).cleared:
+			return false
+	return true
+
+
+func chapter_stars(chapter: int) -> int:
+	var total := 0
+	for room in chapter_rooms(chapter):
+		total += int(room_data(room.id).stars)
+	return total
+
+
+## The room the player is most likely to want next: the first one not yet cleared.
+func next_room() -> int:
+	for room in ROOMS:
+		if not room_data(room.id).cleared:
+			return room.id
+	return ROOMS.size()
 
 
 ## Saved data of one room: {"cleared": bool, "stars": int, "state": Dictionary}.

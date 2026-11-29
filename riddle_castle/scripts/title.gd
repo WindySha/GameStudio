@@ -112,7 +112,7 @@ func _draw() -> void:
 		Art.ctext(self, Vector2(cx, 132), "谜语城堡", 124, Art.GOLD, Art.INK, 22)
 		Art.ctext(self, Vector2(cx, 232), "小侦探密室大逃脱", 44, Art.CREAM, Art.INK, 12)
 		Art.owl(self, Vector2(cx - 370, 150 + bob), 1.5, "happy", fmod(_t, 3.4) < 0.14)
-		Art.ctext(self, Vector2(cx, h - 36), "六间密室 · 观察 · 推理 · 计算", 24, Color(1, 1, 1, 0.65))
+		Art.ctext(self, Vector2(cx, h - 36), "三十间密室 · 五个章节 · 从 8 岁玩到大人", 24, Color(1, 1, 1, 0.65))
 	else:
 		draw_rect(Rect2(0, 0, w, h), Color(Art.NAVY, 0.55))
 		var panel := Rect2(cx - 440, h * 0.5 - 130, 880, 280)

@@ -9,8 +9,8 @@
 | | 熊猫汤圆大冒险 | 谜语城堡 |
 | --- | --- | --- |
 | | ![熊猫汤圆大冒险](mario_game/docs/shot_menu.png) | ![谜语城堡](riddle_castle/docs/shot_title.png) |
-| 适合 | 7 岁左右 | 8-9 岁 |
-| 玩法 | 横版闯关：跑、跳、踩怪、收集，20 个世界 100 关，还有飞行关、快跑关、星星商店和机器人帮手 | 密室逃脱解谜：找线索、解机关，6 间密室 23 种谜题 |
+| 适合 | 7 岁左右 | 8 岁到大人（五章，越往后越难） |
+| 玩法 | 横版闯关：跑、跳、踩怪、收集，20 个世界 100 关，还有飞行关、快跑关、星星商店和机器人帮手 | 密室逃脱解谜：找线索、解机关，30 间密室分五章，39 种谜题 |
 | 在线玩 | <https://windysha.github.io/GameStudio/PandaAdventure/> | <https://windysha.github.io/GameStudio/RiddleCastle/> |
 | 源码和详细说明 | [`mario_game/`](mario_game/) | [`riddle_castle/`](riddle_castle/) |
 

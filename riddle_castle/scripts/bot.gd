@@ -6,6 +6,10 @@ extends Node
 ##   --demo     (with --autoplay) solve every puzzle with the owl's demonstration instead
 ##   --resume   leave and re-enter every room at every step (save / restore check)
 ##   --fuzz     random taps everywhere: nothing may crash
+##   --puzzles  every puzzle script's samples() parameters: check_params() must pass and
+##              auto_steps() must solve each one through real taps (add "--only NAME" for
+##              one puzzle file, e.g. --only lights)
+## "--room N" limits every mode to room N; "--rooms A-B" to a range of rooms.
 ## Exit code 0 = everything passed.
 
 const Art = preload("res://scripts/art.gd")
@@ -26,6 +30,8 @@ func _ready() -> void:
 		failures.append_array(await _resume_test())
 	if Game.args.has("--fuzz"):
 		failures.append_array(await _fuzz())
+	if Game.args.has("--puzzles"):
+		failures.append_array(await _puzzles())
 	if failures.is_empty():
 		print("ALL OK")
 	else:
@@ -34,20 +40,45 @@ func _ready() -> void:
 	get_tree().quit(0 if failures.is_empty() else 1)
 
 
+## "" when the room script loads and can be instantiated, otherwise why not.
+func _room_problem(info: Dictionary) -> String:
+	if not ResourceLoader.exists(info.script):
+		return "room %d: script missing" % info.id
+	var script: Script = load(info.script)
+	if script == null or not script.can_instantiate():
+		return "room %d: script does not load (parse error?)" % info.id
+	return ""
+
+
+## The rooms the switches ask for ("--room N", "--rooms A-B", default all).
+func _rooms() -> Array:
+	var lo := 1
+	var hi := Game.ROOMS.size()
+	if Game.arg_value("--room") != "":
+		lo = int(Game.arg_value("--room"))
+		hi = lo
+	elif Game.arg_value("--rooms") != "":
+		var parts := Game.arg_value("--rooms").split("-")
+		lo = int(parts[0])
+		hi = int(parts[parts.size() - 1])
+	return Game.ROOMS.filter(func(info: Dictionary) -> bool: return info.id >= lo and info.id <= hi)
+
+
 func _autoplay() -> Array:
 	var failures: Array = []
-	var only := int(Game.arg_value("--room")) if Game.arg_value("--room") != "" else 0
-	for info in Game.ROOMS:
-		if only > 0 and info.id != only:
-			continue
-		if not ResourceLoader.exists(info.script):
-			failures.append("room %d: script missing" % info.id)
+	for info in _rooms():
+		var problem := _room_problem(info)
+		if problem != "":
+			failures.append(problem)
 			continue
 		Game.room_data(info.id).state = {}
 		main.show_room(info.id)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		var screen: Control = main.screen
+		if screen.room == null:
+			failures.append("room %d: the room did not start" % info.id)
+			continue
 		var room: Node2D = screen.room
 		var steps: Array = room.walkthrough()
 		screen.bot_demo = Game.args.has("--demo")
@@ -74,7 +105,11 @@ func _autoplay() -> Array:
 func _resume_test() -> Array:
 	var failures: Array = []
 	var runs := 0
-	for info in Game.ROOMS:
+	for info in _rooms():
+		var problem := _room_problem(info)
+		if problem != "":
+			failures.append(problem)
+			continue
 		var probe: Node2D = load(info.script).new()
 		var steps: Array = probe.walkthrough()
 		probe.free()
@@ -108,7 +143,11 @@ func _resume_test() -> Array:
 func _fuzz() -> Array:
 	var failures: Array = []
 	var rng := RandomNumberGenerator.new()
-	for info in Game.ROOMS:
+	for info in _rooms():
+		var problem := _room_problem(info)
+		if problem != "":
+			failures.append(problem)
+			continue
 		rng.seed = 1000 + info.id
 		Game.room_data(info.id).state = {}
 		main.show_room(info.id)
@@ -157,14 +196,17 @@ func _fuzz() -> Array:
 
 func _selftest() -> Array:
 	var failures: Array = []
-	var only := int(Game.arg_value("--room")) if Game.arg_value("--room") != "" else 0
+	var rooms := _rooms()
 	var files := _scripts("res://scripts")
-	if only > 0:
-		# just this room and the puzzle scripts it mentions
-		var room_path: String = Game.room_info(only).script
-		var source := FileAccess.get_file_as_string(room_path)
+	if rooms.size() < Game.ROOMS.size():
+		# just these rooms and the puzzle scripts they mention
+		var paths: Array = rooms.map(func(info: Dictionary) -> String: return info.script)
+		var source := ""
+		for path: String in paths:
+			if ResourceLoader.exists(path):
+				source += FileAccess.get_file_as_string(path)
 		files = files.filter(func(path: String) -> bool:
-			return path == room_path or (path.contains("/puzzles/") and source.contains(path)))
+			return paths.has(path) or (path.contains("/puzzles/") and source.contains(path)))
 	# 1. every Chinese character and symbol used in the scripts exists in the game fonts
 	var missing := {}
 	for path in files:
@@ -180,8 +222,8 @@ func _selftest() -> Array:
 		if not (path.contains("/puzzles/") or path.contains("/rooms/")):
 			continue
 		var script: Script = load(path)
-		if script == null:
-			failures.append("%s does not load" % path)
+		if script == null or not script.can_instantiate():
+			failures.append("%s does not load (parse error?)" % path)
 			continue
 		for method in script.get_script_method_list():
 			if method.name == "selftest":
@@ -189,11 +231,10 @@ func _selftest() -> Array:
 					failures.append("%s: %s" % [path.get_file(), line])
 				print("selftest ran: ", path.get_file())
 	# 3. every room has usable hints and a walkthrough
-	for info in Game.ROOMS:
-		if only > 0 and info.id != only:
-			continue
-		if not ResourceLoader.exists(info.script):
-			failures.append("room %d: script missing" % info.id)
+	for info in rooms:
+		var problem := _room_problem(info)
+		if problem != "":
+			failures.append(problem)
 			continue
 		var room: Node2D = load(info.script).new()
 		room.setup()
@@ -216,6 +257,50 @@ func _selftest() -> Array:
 			if str(room.room_clues()[clue]) == "":
 				failures.append("room %d: clue %s has no title" % [info.id, clue])
 		room.free()
+	return failures
+
+
+## Every puzzle that offers samples() is opened with each sample in the sandbox room,
+## its check_params() must report nothing, and auto_steps() must solve it through taps.
+func _puzzles() -> Array:
+	var failures: Array = []
+	var only := Game.arg_value("--only")
+	for path: String in _scripts("res://scripts/puzzles"):
+		if only != "" and path.get_file().get_basename() != only:
+			continue
+		var script: Script = load(path)
+		if script == null or not script.can_instantiate():
+			failures.append("%s does not load (parse error?)" % path.get_file())
+			continue
+		var has_samples := false
+		var has_check := false
+		for method in script.get_script_method_list():
+			has_samples = has_samples or method.name == "samples"
+			has_check = has_check or method.name == "check_params"
+		if not has_samples:
+			continue
+		var samples: Array = script.call("samples")
+		for k in samples.size():
+			var params: Dictionary = samples[k]
+			var label := "%s sample %d" % [path.get_file(), k]
+			if has_check:
+				var started := Time.get_ticks_msec()
+				for line in script.call("check_params", params):
+					failures.append("%s: %s" % [label, line])
+				var spent := Time.get_ticks_msec() - started
+				if spent > 3000:
+					print("  (check_params of %s took %d ms)" % [label, spent])
+			Game.room_data(0).state = {}
+			main.show_room(0)
+			await get_tree().process_frame
+			var screen: Control = main.screen
+			screen.fast = true
+			screen.open_puzzle(path, params)
+			var error: String = await screen._bot_step(["solve"])
+			if error != "":
+				failures.append("%s: %s" % [label, error])
+			else:
+				print("puzzle ok: ", label)
 	return failures
 
 
