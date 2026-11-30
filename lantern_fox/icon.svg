@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18204a"/><stop offset="0.62" stop-color="#2e4f93"/><stop offset="1" stop-color="#4f86b8"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#ffd880" stop-opacity="0.95"/><stop offset="0.45" stop-color="#ffc45a" stop-opacity="0.4"/><stop offset="1" stop-color="#ffc45a" stop-opacity="0"/></radialGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<polygon points="71.7,93.4 74.2,99.9 80.7,102.4 74.2,104.9 71.7,111.4 69.2,104.9 62.7,102.4 69.2,99.9" fill="#fff6c9"/>
+<polygon points="430.1,64.8 433.4,73.4 442.1,76.8 433.4,80.2 430.1,88.8 426.7,80.2 418.1,76.8 426.7,73.4" fill="#fff6c9"/>
+<polygon points="460.8,224.4 462.5,228.7 466.8,230.4 462.5,232.1 460.8,236.4 459.1,232.1 454.8,230.4 459.1,228.7" fill="#fff6c9"/>
+<polygon points="51.2,290.0 53.2,295.0 58.2,297.0 53.2,298.9 51.2,304.0 49.2,298.9 44.2,297.0 49.2,295.0" fill="#fff6c9"/>
+<polygon points="153.6,40.1 155.3,44.4 159.6,46.1 155.3,47.8 153.6,52.1 151.9,47.8 147.6,46.1 151.9,44.4" fill="#fff6c9"/>
+<polygon points="317.4,46.2 318.8,49.8 322.4,51.2 318.8,52.6 317.4,56.2 316.0,52.6 312.4,51.2 316.0,49.8" fill="#fff6c9"/>
+<polygon points="102.4,444.6 104.1,448.9 108.4,450.6 104.1,452.2 102.4,456.6 100.7,452.2 96.4,450.6 100.7,448.9" fill="#fff6c9"/>
+<polygon points="256.0,466.0 257.4,469.6 261.0,471.0 257.4,472.4 256.0,476.0 254.6,472.4 251.0,471.0 254.6,469.6" fill="#fff6c9"/>
+<circle cx="365.5" cy="378.5" r="129.5" fill="url(#glow)"/>
+<polygon points="197.5,179.0 141.5,74.0 99.5,210.5" fill="#f08a3c" stroke="#f08a3c" stroke-width="3.5" stroke-linejoin="round"/>
+<polygon points="152.0,98.5 141.5,74.0 124.0,112.5" fill="#5a3a2e" stroke="#5a3a2e" stroke-width="3.5" stroke-linejoin="round"/>
+<polygon points="173.0,179.0 143.2,112.5 120.5,196.5" fill="#fff1d8" stroke="#fff1d8" stroke-width="3.5" stroke-linejoin="round"/>
+<polygon points="302.5,179.0 358.5,74.0 400.5,210.5" fill="#f08a3c" stroke="#f08a3c" stroke-width="3.5" stroke-linejoin="round"/>
+<polygon points="348.0,98.5 358.5,74.0 376.0,112.5" fill="#5a3a2e" stroke="#5a3a2e" stroke-width="3.5" stroke-linejoin="round"/>
+<polygon points="327.0,179.0 356.8,112.5 379.5,196.5" fill="#fff1d8" stroke="#fff1d8" stroke-width="3.5" stroke-linejoin="round"/>
+<path d="M 148.5,371.5 Q 250.0,438.0 351.5,371.5 L 341.0,417.0 Q 250.0,473.0 159.0,417.0 Z" fill="#2fb8ac"/>
+<ellipse cx="250.0" cy="270.0" rx="154.0" ry="129.5" fill="#f08a3c" />
+<polygon points="127.5,280.5 54.0,315.5 134.5,350.5" fill="#fff1d8" stroke="#fff1d8" stroke-width="3.5" stroke-linejoin="round"/>
+<ellipse cx="169.5" cy="322.5" rx="73.5" ry="59.5" fill="#fff1d8" />
+<polygon points="372.5,280.5 446.0,315.5 365.5,350.5" fill="#fff1d8" stroke="#fff1d8" stroke-width="3.5" stroke-linejoin="round"/>
+<ellipse cx="330.5" cy="322.5" rx="73.5" ry="59.5" fill="#fff1d8" />
+<ellipse cx="250.0" cy="329.5" rx="66.5" ry="52.5" fill="#fff1d8" />
+<ellipse cx="190.5" cy="256.0" rx="20.1" ry="26.2" fill="#2a2230" />
+<ellipse cx="197.5" cy="245.5" rx="7.4" ry="8.0" fill="#ffffff" />
+<ellipse cx="148.5" cy="301.5" rx="19.2" ry="11.4" fill="#ffb0a8" opacity="0.75"/>
+<ellipse cx="309.5" cy="256.0" rx="20.1" ry="26.2" fill="#2a2230" />
+<ellipse cx="316.5" cy="245.5" rx="7.4" ry="8.0" fill="#ffffff" />
+<ellipse cx="351.5" cy="301.5" rx="19.2" ry="11.4" fill="#ffb0a8" opacity="0.75"/>
+<ellipse cx="250.0" cy="308.5" rx="17.5" ry="13.1" fill="#2a2230" />
+<path d="M 232.5,333.0 Q 250.0,350.5 267.5,333.0" fill="none" stroke="#2a2230" stroke-width="5.6" stroke-linecap="round"/>
+<polygon points="344.5,357.5 372.5,329.5 400.5,357.5" fill="#4a4258" stroke="#4a4258" stroke-width="3.5" stroke-linejoin="round"/>
+<rect x="349.8" y="357.5" width="45.5" height="52.5" rx="7.0" fill="#fff0b8"/>
+<rect x="342.8" y="410.0" width="59.5" height="12.2" rx="5.2" fill="#4a4258"/>
+<ellipse cx="372.5" cy="385.5" rx="10.5" ry="14.0" fill="#ffffff" />
+</svg>

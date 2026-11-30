@@ -22,6 +22,7 @@ cp -R "$ROOT/site/." "$OUT/"
 # The pictures on the landing page are the games' own screenshots.
 cp "$ROOT/mario_game/docs/shot_menu.png" "$OUT/img/panda.png"
 cp "$ROOT/riddle_castle/docs/shot_title.png" "$OUT/img/riddle.png"
+cp "$ROOT/lantern_fox/docs/shot_title.png" "$OUT/img/lantern.png"
 
 count=0
 for src in "$WEB"/*/; do

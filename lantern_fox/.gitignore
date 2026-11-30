@@ -1,0 +1,9 @@
+# Godot import cache (regenerated automatically)
+.godot/
+# Export output (rebuild with tools/export_android.sh)
+build/*
+!build/.gdignore
+# Python
+__pycache__/
+*.pyc
+.DS_Store

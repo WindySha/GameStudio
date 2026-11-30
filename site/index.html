@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GameStudio · 给孩子做的小游戏</title>
-<meta name="description" content="两款给孩子做的原创小游戏，打开网页就能玩：熊猫汤圆大冒险（横版闯关）和谜语城堡（密室逃脱解谜）。">
+<meta name="description" content="三款给孩子做的原创小游戏，打开网页就能玩：熊猫汤圆大冒险（横版闯关）、谜语城堡（密室逃脱解谜）和提灯小狐（立体小岛解谜冒险）。">
 <link rel="icon" href="PandaAdventure/index.icon.png">
 <style>
 	:root {
@@ -17,6 +17,8 @@
 		--green-dark: #23874c;
 		--gold: #ffc93c;
 		--gold-dark: #d99a0b;
+		--teal: #2fa8b8;
+		--teal-dark: #1f8493;
 	}
 	* { box-sizing: border-box; }
 	body {
@@ -67,6 +69,8 @@
 	.panda .play:hover { background: var(--green-dark); }
 	.riddle .play { background: var(--gold); }
 	.riddle .play:hover { background: var(--gold-dark); }
+	.lantern .play { background: var(--teal); color: #fff; }
+	.lantern .play:hover { background: var(--teal-dark); }
 	.notes { margin: 40px auto 0; max-width: 760px; padding: 0 4px; color: var(--soft); font-size: 15.5px; }
 	.notes li { margin: 4px 0; }
 	footer { margin-top: 30px; text-align: center; color: var(--soft); font-size: 15px; }
@@ -105,6 +109,17 @@
 				<p>奇思教授把自己锁在了城堡最里面。小侦探要在机器猫头鹰"咕咕"的陪伴下找线索、解机关，一间一间闯过去。救出教授以后，还有四章越来越难的密室，最后一章是给大人准备的。</p>
 				<p>全部用鼠标或手指点。卡住了可以点小灯泡要提示。</p>
 				<a class="play" href="RiddleCastle/">开始玩</a>
+			</div>
+		</article>
+
+		<article class="game lantern">
+			<img src="img/lantern.png" width="1280" height="720" alt="提灯小狐的标题画面：云海上的小岛，小狐站在亮着的星灯旁边">
+			<div class="body">
+				<h2>提灯小狐</h2>
+				<ul class="tags"><li>10 到 15 岁</li><li>立体小岛解谜冒险</li><li>20 盏星灯 · 四章</li></ul>
+				<p>大风吹灭了云海上的星灯。小狐"栗子"提着灯在小岛上走路、跳跃，你是住在灯里的萤灵，伸手挪动发光的浮石、转桥和镜子。一个走路，一个帮忙，把二十盏星灯点亮。</p>
+				<p>键盘走路、鼠标拖机关；手机和平板：左手摇杆，右手直接拖。在空白处拖一拖，小岛可以转着看。也支持手柄。</p>
+				<a class="play" href="LanternFox/">开始玩</a>
 			</div>
 		</article>
 	</div>

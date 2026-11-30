@@ -1,6 +1,6 @@
 name: Build
 
-# Every push to main: package both games for Android, macOS, Linux and Web (the packages
+# Every push to main: package every game for Android, macOS, Linux and Web (the packages
 # are attached to the run as artifacts) and publish the Web versions on GitHub Pages.
 # Pull requests and manual runs build the packages too, but do not publish.
 
@@ -35,6 +35,9 @@ jobs:
           - game: riddle_castle
             name: RiddleCastle
             title: 谜语城堡
+          - game: lantern_fox
+            name: LanternFox
+            title: 提灯小狐
     steps:
       - uses: actions/checkout@v7
 
