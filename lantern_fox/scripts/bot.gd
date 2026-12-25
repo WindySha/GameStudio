@@ -19,6 +19,8 @@ var ticks := 0
 ## On screen: wait one physics frame per tick, so the play can be watched. "tree" must
 ## be set then. Off screen everything runs at once (awaiting never really waits).
 var realtime := false
+## The stretch of its lane [from, to] in which each critter has to be for the next step.
+var lanes: Array = []
 var tree: SceneTree
 ## Called with every event of the simulation, and once after every tick.
 var on_event: Callable
@@ -72,7 +74,10 @@ func go(node: Vector3i) -> String:
 	var up := node.y > roundi(hp.y)
 	var t := 0.0
 	var jumped := false
+	var warps := sim.warps
 	while t < 6.0:
+		if sim.warps != warps:
+			return ""
 		hp = sim.hero.pos
 		if sim.hero.state != Sim.ALIVE:
 			return "the fox was lost on the way to %s" % node
@@ -89,7 +94,7 @@ func go(node: Vector3i) -> String:
 		if sim.hero.grounded and not jumped:
 			if cells >= 2 and dist <= 1.52 + (cells - 2):
 				jump = true
-			elif cells == 1 and up and dist < 0.9:
+			elif cells == 1 and up and dist < (0.9 if node.y - roundi(hp.y) < 2 else 1.05):
 				jump = true
 		if jump:
 			jumped = true
@@ -113,14 +118,38 @@ func _let_go() -> void:
 		await tick()
 
 
+## Whatever comes next may cut a critter's lane in two (a gate shuts, a stone comes down):
+## waits until every walking critter is in the part where the solver wants it.
+func _wait_for_lanes() -> void:
+	var t := 0.0
+	while t < 30.0:
+		var ready := true
+		for c in sim.critters:
+			if c.index < lanes.size() and not c.solid():
+				var lane: Array = lanes[c.index]
+				if c.s < lane[0] - 0.02 or c.s > lane[1] + 0.02:
+					ready = false
+		if ready:
+			return
+		await tick()
+		t += DT
+
+
 ## Performs one solver action. "" when it worked.
 func act(action: Array) -> String:
 	# The spirit has one hand: touching anything else lets a held critter go.
 	if sim.held_kind() == Sim.K_CRITTER and action[0] in ["stone", "bridge", "mirror", "valve", "hold", "drag", "release"]:
 		if not (action[0] in ["hold", "drag"] and action[1] == sim.held_index()):
 			await _let_go()
+	await _wait_for_lanes()
 	match action[0]:
-		"walk", "up", "down", "leap":
+		"bounce":
+			await tick(Vector2.ZERO, true)
+			var t0 := 0.0
+			while not sim.hero.grounded and t0 < 3.0:
+				await tick()
+				t0 += DT
+		"walk", "up", "down", "leap", "spring":
 			var error := await go(action[1])
 			if error != "" or sim.won:
 				return error
@@ -169,6 +198,8 @@ func act(action: Array) -> String:
 func play(solution: Dictionary, check_states := true) -> String:
 	var steps: Array = solution.steps
 	for i in steps.size():
+		if not sim.critters.is_empty():
+			lanes = logic.lanes_of(logic.unkey(solution.keys[i]))
 		var error := await act(steps[i])
 		if error != "":
 			return "step %d %s: %s" % [i + 1, str(steps[i]), error]
@@ -192,6 +223,9 @@ func _differs(want: PackedInt32Array, have: PackedInt32Array) -> String:
 			var n: int = sim.critters[f - logic.F_CRITTER].path.size()
 			if want[f] < n and have[f] < n:
 				continue
+		# Dew caught in passing, in the middle of a jump, is no mistake.
+		if f == logic.F_DEW and (want[f] & have[f]) == want[f]:
+			continue
 		if want[f] != have[f]:
 			var what := "field %d" % f
 			if f == 0:
@@ -215,6 +249,9 @@ static func lint(level: Dictionary) -> Array:
 		problems.append("%d dew drops instead of 3" % s.dews.size())
 	if (level.get("hints", []) as Array).size() < 2:
 		problems.append("fewer than two hints")
+	for hint: String in level.get("hints", []):
+		if hint.strip_edges() == "":
+			problems.append("an empty hint")
 	for st in s.stones:
 		for i in st.path.size():
 			var p := st.path[i]
@@ -244,6 +281,40 @@ static func lint(level: Dictionary) -> Array:
 	for p in s.plates:
 		if p.y == 0:
 			problems.append("plate %d is not on the ground" % p.index)
+	# Mushrooms and flowers need a cell of plain ground to themselves.
+	var special: Array[Vector2i] = []
+	for sp in s.springs:
+		special.append(sp.cell)
+	for po in s.portals:
+		special.append_array(po.cells)
+	for i in special.size():
+		var cell := special[i]
+		var what := "the mushroom or flower at %s" % cell
+		if s.height_at(cell.x, cell.y) == 0 or s.solid_h[cell.x + cell.y * s.w] != s.height_at(cell.x, cell.y):
+			problems.append(what + " has no free ground")
+		if special.find(cell) != i:
+			problems.append(what + " shares its cell")
+		if cell == Vector2i(s.start.x, s.start.z) or cell == Vector2i(s.goal.x, s.goal.z):
+			problems.append(what + " is on the start or the goal")
+		for p in s.plates:
+			if p.cell == cell:
+				problems.append(what + " lies on a plate")
+		for dw in s.dews:
+			if Vector2i(dw.node.x, dw.node.z) == cell and dw.node.y == s.height_at(cell.x, cell.y):
+				problems.append(what + " has dew on it")
+		for c in s.critters:
+			if c.path.has(cell):
+				problems.append(what + " is in the lane of critter %d" % c.index)
+	for st in s.stones:
+		if st.twin < 0:
+			continue
+		var other := s.stones[st.twin]
+		if other.path.size() != st.path.size() or other.t != st.t:
+			problems.append("the twins %d and %d do not match" % [st.index, other.index])
+		for p in st.path:
+			if other.path.has(p):
+				problems.append("the rails of the twins %d and %d touch" % [st.index, other.index])
+				break
 	var taken := {}
 	for b in s.boxes:
 		if b.kind == Sim.K_BLOCK:
@@ -264,7 +335,7 @@ static func lint(level: Dictionary) -> Array:
 
 
 ## Full check of one level. Returns a dictionary with everything worth knowing.
-static func check(level: Dictionary, with_loose := true, max_states := 400000) -> Dictionary:
+static func check(level: Dictionary, with_loose := true, with_dead_ends := false, max_states := 400000) -> Dictionary:
 	var out := {"number": level.get("number", 0), "name": level.name, "problems": lint(level)}
 	if not (out.problems as Array).is_empty():
 		out["ok"] = false
@@ -310,6 +381,16 @@ static func check(level: Dictionary, with_loose := true, max_states := 400000) -
 		var loose: Dictionary = b3.logic.solve(max_states)
 		out["loose_cost"] = loose.cost
 		out["loose_steps"] = _summary(loose.steps)
+	# 4. Can the player get stuck for good?
+	if with_dead_ends:
+		var b4 := new()
+		b4.setup(level)
+		var dead: Dictionary = b4.logic.dead_ends(max_states)
+		out["dead_ends"] = dead
+		if dead.stuck > 0:
+			(out.problems as Array).append("%d of %d states are dead ends, e.g. %s" % [dead.stuck, dead.states, b4.logic.unkey(dead.example)])
+		elif dead.capped:
+			(out.problems as Array).append("too many states to look for dead ends")
 	out["ms"] = Time.get_ticks_msec() - t0
 	out["ok"] = (out.problems as Array).is_empty()
 	return out

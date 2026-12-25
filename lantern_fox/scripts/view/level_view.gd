@@ -19,6 +19,14 @@ const PITCH := 0.72
 const PITCH_MIN := 0.5
 const PITCH_MAX := 1.2
 const FOV := 30.0
+## How quickly the view answers, as the rate of a critically damped spring (it never jumps
+## and never swings past its goal): under a finger, gliding by itself, and the distance.
+const FOLLOW_RATE := 52.0
+const GLIDE_RATE := 7.0
+const ZOOM_OUT_RATE := 11.0
+const ZOOM_IN_RATE := 5.0
+## Let go this close to a square view (radians), the island clicks into place.
+const SETTLE_REACH := 0.26
 ## The painted sky slides sideways as the view turns: one full turn is this far in the
 ## sky's own units (a whole number of star cells, so the stars come round again).
 const SKY_PERIOD := 540.0 / 46.0
@@ -55,6 +63,14 @@ var _critter_prev: Array[Vector2] = []
 var _lilies: Array[Node3D] = []
 var _valves: Array[Node3D] = []
 var _valve_turn := 0.0
+var _springs: Array[Node3D] = []
+## Seconds since each mushroom last threw somebody up (large = long ago).
+var _spring_time := PackedFloat32Array()
+## The two flowers of every pair, one after the other, and how wide awake each pair is.
+var _flowers: Array[Node3D] = []
+var _flower_awake := PackedFloat32Array()
+## Counts down while the fox comes out of a flower.
+var _warp := 0.0
 var _dews: Array[Node3D] = []
 var _dew_gone := PackedFloat32Array()
 var _goal: Node3D
@@ -70,8 +86,18 @@ var _bursts: Array[CPUParticles3D] = []
 var _backdrop_mat: ShaderMaterial
 var _cam_target := Vector3.ZERO
 var _cam_dist := 20.0
+var _cam_target_speed := Vector3.ZERO
+var _cam_dist_speed := 0.0
+## Where the camera has to go for the island to fill the safe area (see _fit).
+var _fit_target := Vector3.ZERO
+var _fit_dist := 20.0
+var _fit_for := Vector4.ZERO
 var _yaw_goal := 0.0
 var _pitch_goal := PITCH
+var _yaw_speed := 0.0
+var _pitch_speed := 0.0
+## A finger (or a held key) has hold of the island right now.
+var _view_held := false
 var _view_size := Vector2.ZERO
 var _t := 0.0
 var _ghost := 0.0
@@ -238,6 +264,10 @@ func _build_sky() -> void:
 func fit_camera(view_size: Vector2) -> void:
 	_view_size = view_size
 	_fit()
+	_cam_target = _fit_target
+	_cam_dist = _fit_dist
+	_cam_target_speed = Vector3.ZERO
+	_cam_dist_speed = 0.0
 	_place_camera()
 
 
@@ -249,6 +279,10 @@ static func view_axes(a: float, p: float) -> Array[Vector3]:
 ## Works out how far away the camera has to be, and what it has to look at, so that the
 ## island fills the safe area when seen from the current yaw and pitch.
 func _fit() -> void:
+	var now := Vector4(yaw, pitch, _view_size.x, _view_size.y)
+	if now == _fit_for:
+		return
+	_fit_for = now
 	var fit := _fit_into(safe)
 	# Seen along its length an island is narrow on the screen, well clear of the buttons
 	# in the corners: then it may grow into the margins at the top and the bottom.
@@ -257,8 +291,8 @@ func _fit() -> void:
 		var top := lerpf(safe.position.y, 0.05, narrow)
 		var bottom := lerpf(safe.end.y, 0.95, narrow)
 		fit = _fit_into(Rect2(safe.position.x, top, safe.size.x, bottom - top))
-	_cam_target = fit[0]
-	_cam_dist = clampf(float(fit[1]), 8.0, 90.0)
+	_fit_target = fit[0]
+	_fit_dist = clampf(float(fit[1]), 8.0, 90.0)
 
 
 ## [what to look at, from how far, how wide the island then is (1 = the whole screen)]
@@ -327,12 +361,44 @@ func _place_camera() -> void:
 
 # ----------------------------------------------------------------- turning the view
 
-## Turns the view at once: a finger (or a held key) pulling the island round.
+## One step of a critically damped spring: [where it is now, how fast it moves].
+static func ease_to(at: float, speed: float, goal: float, rate: float, delta: float) -> Vector2:
+	var off := at - goal
+	var push := (speed + rate * off) * delta
+	var fade := exp(-rate * delta)
+	return Vector2(goal + (off + push) * fade, (speed - rate * push) * fade)
+
+
+## Turns the view: a finger (or a held key) pulling the island round. Until let_go() the
+## view stays right behind the finger.
 func turn_by(d_yaw: float, d_pitch: float) -> void:
 	_yaw_goal += d_yaw
 	_pitch_goal = clampf(_pitch_goal + d_pitch, PITCH_MIN, PITCH_MAX)
-	yaw = _yaw_goal
-	pitch = _pitch_goal
+	_view_held = true
+
+
+## The finger takes hold of the island: whatever it was gliding to, it stops here.
+func take_hold() -> void:
+	_yaw_goal = yaw
+	_pitch_goal = pitch
+	_yaw_speed = 0.0
+	_pitch_speed = 0.0
+	_view_held = true
+
+
+## Let go of the view. It runs on a little, as fast as the finger was moving, and comes to
+## rest by itself; when that is nearly square to the island it clicks into place, so that
+## "up" on the stick runs straight along the tiles.
+func let_go() -> void:
+	if not _view_held:
+		return
+	_view_held = false
+	_yaw_goal = yaw + _yaw_speed / GLIDE_RATE
+	_pitch_goal = clampf(pitch + _pitch_speed / GLIDE_RATE, PITCH_MIN, PITCH_MAX)
+	var q := PI * 0.5
+	var near := roundf(_yaw_goal / q) * q
+	if absf(near - _yaw_goal) < SETTLE_REACH:
+		_yaw_goal = near
 
 
 ## Glides on to the next square view of the island (way = 1 or -1) at the usual height.
@@ -350,21 +416,14 @@ func turn_quarter(way: int) -> void:
 			n -= 1.0
 	_yaw_goal = n * q
 	_pitch_goal = PITCH
+	_view_held = false
 
 
 ## Glides back to the front view, the short way round.
 func reset_view() -> void:
 	_yaw_goal = roundf(_yaw_goal / TAU) * TAU
 	_pitch_goal = PITCH
-
-
-## Let go of the view: when it is nearly square to the island it clicks into place, so
-## that "up" on the stick runs straight along the tiles.
-func settle_view() -> void:
-	var q := PI * 0.5
-	var near := roundf(_yaw_goal / q) * q
-	if absf(near - _yaw_goal) < 0.2:
-		_yaw_goal = near
+	_view_held = false
 
 
 ## Sets the view outright (for tests and pictures).
@@ -373,6 +432,9 @@ func set_view(to_yaw: float, to_pitch: float) -> void:
 	_pitch_goal = clampf(to_pitch, PITCH_MIN, PITCH_MAX)
 	yaw = _yaw_goal
 	pitch = _pitch_goal
+	_yaw_speed = 0.0
+	_pitch_speed = 0.0
+	_view_held = false
 	if _view_size != Vector2.ZERO:
 		fit_camera(_view_size)
 
@@ -438,8 +500,8 @@ func _build_terrain() -> void:
 			var top: Color = th.grass_a if (x + z) % 2 == 0 else th.grass_b
 			var edge: Color = th.grass_edge
 			if is_basin:
-				top = Color("e8d9a8") if (x + z) % 2 == 0 else Color("dfcf9c")
-				edge = Color("c9b684")
+				top = th.get("bed_a", Color("e8d9a8")) if (x + z) % 2 == 0 else th.get("bed_b", Color("dfcf9c"))
+				edge = top.darkened(0.12)
 			elif is_socket:
 				top = (th.stone_lo as Color).darkened(0.15)
 				edge = th.stone_lo
@@ -542,6 +604,11 @@ func _occupied_cells() -> Dictionary:
 	for c in sim.critters:
 		for cell in c.path:
 			out[cell] = true
+	for sp in sim.springs:
+		out[sp.cell] = true
+	for po in sim.portals:
+		for cell in po.cells:
+			out[cell] = true
 	for bx in sim.boxes:
 		if bx.kind == Sim.K_BLOCK:
 			out[Vector2i(floori(bx.lo.x), floori(bx.lo.z))] = true
@@ -624,8 +691,8 @@ func _build_water() -> void:
 
 func _build_objects() -> void:
 	for s in sim.stones:
-		add_child(Props.rail(s.path))
-		var node := Props.stone(th)
+		add_child(Props.rail(s.path, s.twin >= 0))
+		var node := Props.stone(th, s.twin >= 0)
 		add_child(node)
 		_stones.append(node)
 	for p in sim.plates:
@@ -676,13 +743,26 @@ func _build_objects() -> void:
 		node.position = Vector3(v.cell.x, v.y, v.cell.y)
 		add_child(node)
 		_valves.append(node)
+	for sp in sim.springs:
+		var node := Props.spring()
+		node.position = Vector3(sp.cell.x + 0.5, sp.y, sp.cell.y + 0.5)
+		add_child(node)
+		_springs.append(node)
+		_spring_time.append(100.0)
+	for po in sim.portals:
+		for i in 2:
+			var node := Props.portal(po.index)
+			node.position = Vector3(po.cells[i].x + 0.5, po.y[i], po.cells[i].y + 0.5)
+			add_child(node)
+			_flowers.append(node)
+		_flower_awake.append(1.0 if sim.portal_awake(po.index) else 0.0)
 	for dw in sim.dews:
 		var node := Props.dew()
 		node.position = dw.pos
 		add_child(node)
 		_dews.append(node)
 		_dew_gone.append(0.0)
-	_goal = Props.star_lantern(th, int(sim.data.get("number", 0)) == 20)
+	_goal = Props.star_lantern(th, int(sim.data.get("number", 0)) in [20, 60])
 	_goal.position = Vector3(sim.goal.x + 0.5, sim.goal.y, sim.goal.z + 0.5)
 	add_child(_goal)
 	# Light beams: a pool of thin glowing bars.
@@ -740,13 +820,41 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_t += delta
-	var k := 1.0 - exp(-9.0 * delta)
-	yaw = _yaw_goal if absf(yaw - _yaw_goal) < 0.002 else lerpf(yaw, _yaw_goal, k)
-	pitch = _pitch_goal if absf(pitch - _pitch_goal) < 0.002 else lerpf(pitch, _pitch_goal, k)
-	_view_size = get_viewport().get_visible_rect().size
-	_fit()
+	_glide(delta)
 	_sync(delta, false)
 	_place_camera()
+
+
+## Moves the view towards its goals. Everything goes through the same kind of spring, so
+## neither the turning nor the distance ever starts, stops or changes pace with a jerk.
+func _glide(delta: float) -> void:
+	var rate := FOLLOW_RATE if _view_held else GLIDE_RATE
+	var y := ease_to(yaw, _yaw_speed, _yaw_goal, rate, delta)
+	var p := ease_to(pitch, _pitch_speed, _pitch_goal, rate, delta)
+	yaw = y.x
+	_yaw_speed = y.y
+	pitch = clampf(p.x, PITCH_MIN, PITCH_MAX)
+	_pitch_speed = p.y
+	if not _view_held and absf(yaw - _yaw_goal) < 0.0005 and absf(_yaw_speed) < 0.002:
+		yaw = _yaw_goal
+		_yaw_speed = 0.0
+	if not _view_held and absf(pitch - _pitch_goal) < 0.0005 and absf(_pitch_speed) < 0.002:
+		pitch = _pitch_goal
+		_pitch_speed = 0.0
+	var size := get_viewport().get_visible_rect().size
+	if size != _view_size:
+		fit_camera(size)
+		return
+	_fit()
+	# Step back quickly (so the island never leaves the picture), come closer slowly.
+	var zoom := ZOOM_OUT_RATE if _fit_dist > _cam_dist else ZOOM_IN_RATE
+	var d := ease_to(_cam_dist, _cam_dist_speed, _fit_dist, zoom, delta)
+	_cam_dist = d.x
+	_cam_dist_speed = d.y
+	for axis in 3:
+		var t := ease_to(_cam_target[axis], _cam_target_speed[axis], _fit_target[axis], ZOOM_OUT_RATE, delta)
+		_cam_target[axis] = t.x
+		_cam_target_speed[axis] = t.y
 
 
 func _glow_of(node: Node3D, kind: int, index: int, base: float) -> void:
@@ -758,6 +866,13 @@ func _glow_of(node: Node3D, kind: int, index: int, base: float) -> void:
 		level = base + 0.42
 	if sim.held_kind() == kind and sim.held_index() == index:
 		level = base + 0.6
+	# What happens to a stone happens to its twin.
+	if kind == Sim.K_STONE and sim.stones[index].twin >= 0:
+		var other: int = sim.stones[index].twin
+		if sim.held_kind() == kind and sim.held_index() == other:
+			level = base + 0.6
+		elif hover_kind == kind and hover_index == other:
+			level = maxf(level, base + 0.42)
 	Kit.set_glow(halo, Pal.SPIRIT, level)
 
 
@@ -816,6 +931,8 @@ func _sync(delta: float, instant: bool) -> void:
 		_valve_turn = lerpf(_valve_turn, float(sim.water_idx) * PI * 1.5, k * 0.35)
 		(_valves[i].get_node("Wheel") as Node3D).rotation.z = _valve_turn
 		_glow_of(_valves[i], K_VALVE, i, 0.16)
+	_sync_springs(delta, k)
+	_sync_flowers(delta, instant)
 	for i in _dews.size():
 		var dw: Sim.Dew = sim.dews[i]
 		var node := _dews[i]
@@ -831,6 +948,42 @@ func _sync(delta: float, instant: bool) -> void:
 	_sync_fox(delta)
 	_sync_beams()
 	_sync_orb(delta, instant)
+
+
+func _sync_springs(delta: float, k: float) -> void:
+	for i in _springs.size():
+		var sp: Sim.Spring = sim.springs[i]
+		_spring_time[i] += delta
+		var t := _spring_time[i]
+		var cap: Node3D = _springs[i].get_node("Cap")
+		var h := sim.hero
+		var pressed := h.grounded and h.ground == null and Vector2i(floori(h.pos.x), floori(h.pos.z)) == sp.cell and absf(h.pos.y - sp.y) < 0.1
+		var tall := 0.55 if pressed else 1.0
+		if t < 1.2:
+			# Just thrown somebody up: it wobbles for a moment.
+			tall = 1.0 + 1.6 * exp(-4.5 * t) * cos(t * 24.0)
+			cap.scale.y = maxf(tall, 0.3)
+		else:
+			cap.scale.y = lerpf(cap.scale.y, tall + 0.05 * sin(_t * 2.2 + i), k)
+		var wide := 1.0 + (1.0 - clampf(cap.scale.y, 0.4, 1.6)) * 0.12
+		cap.scale.x = wide
+		cap.scale.z = wide
+
+
+func _sync_flowers(delta: float, instant: bool) -> void:
+	for i in _flower_awake.size():
+		var awake := 1.0 if sim.portal_awake(i) else 0.0
+		_flower_awake[i] = awake if instant else move_toward(_flower_awake[i], awake, delta * 4.0)
+		var e := _flower_awake[i]
+		for j in 2:
+			var node := _flowers[i * 2 + j]
+			# Asleep, a flower draws in its petals and its light goes out.
+			node.scale = Vector3.ONE * lerpf(0.86, 1.0 + 0.03 * sin(_t * 2.4 + j), e)
+			var whirl: Node3D = node.get_node("Whirl")
+			whirl.rotation.y -= delta * 2.6 * e
+			whirl.visible = e > 0.05
+			whirl.scale = Vector3.ONE * maxf(e, 0.05)
+			Kit.set_glow(node.get_node("Halo"), Pal.PETALS[i % Pal.PETALS.size()], (0.42 + 0.1 * sin(_t * 2.0 + j)) * e)
 
 
 func _sync_goal(delta: float) -> void:
@@ -860,6 +1013,10 @@ func _sync_fox(delta: float) -> void:
 	# Just back on its feet: blink for a moment.
 	if h.state == Sim.ALIVE and h.invuln > 0.0 and _ghost < 0.05:
 		fox.visible = fmod(_t, 0.16) < 0.11
+	# Out of a flower the fox grows from a spark to its full size, a little too far at first.
+	_warp = maxf(0.0, _warp - delta)
+	var grown := 1.0 - _warp / 0.35
+	fox.scale = Vector3.ONE * (1.0 if _warp <= 0.0 else maxf(0.05, 1.0 - pow(1.0 - grown, 3.0) + 0.22 * sin(grown * PI) * grown))
 	fox.look_at_point = _orb_pos if spirit_busy or not _is_touch_idle() else null
 	if sim.won and fox.cheer <= 0.0 and sim.win_time < 2.4:
 		fox.cheer = 2.4
@@ -973,6 +1130,15 @@ func on_event(e: Array) -> void:
 		"beam_on":
 			var r: Sim.Receptor = sim.receptors[e[1]]
 			burst(Vector3(r.cell.x + 0.5, r.y + 1.45, r.cell.y + 0.5), Pal.CHANNELS[r.channel], 16, 1.6, 0.8, 0.2)
+		"spring":
+			_spring_time[e[1]] = 0.0
+			var sp: Sim.Spring = sim.springs[e[1]]
+			burst(Vector3(sp.cell.x + 0.5, sp.y + 0.15, sp.cell.y + 0.5), Color("ffd0b0"), 14, 2.4, 0.5, -2.0)
+		"portal":
+			_warp = 0.35
+			var petal: Color = Pal.PETALS[_flower_at(e[2]) % Pal.PETALS.size()]
+			burst(e[1] + Vector3(0, 0.4, 0), petal, 20, 1.8, 0.6, 1.5)
+			burst(e[2] + Vector3(0, 0.4, 0), petal, 26, 2.4, 0.8, 0.5)
 		"freeze":
 			var c: Sim.Critter = sim.critters[e[1]]
 			var q := c.xz()
@@ -984,6 +1150,15 @@ func on_event(e: Array) -> void:
 		"stone_stop":
 			var s: Sim.Stone = sim.stones[e[1]]
 			burst(s.pos() + Vector3(0.5, 0.05, 0.5), Pal.SPIRIT, 6, 0.8, 0.4, 0.0)
+
+
+## Which pair of flowers a place in the world belongs to.
+func _flower_at(at: Vector3) -> int:
+	for po in sim.portals:
+		for cell in po.cells:
+			if cell == Vector2i(floori(at.x), floori(at.z)):
+				return po.index
+	return 0
 
 
 # ----------------------------------------------------------------- pointing

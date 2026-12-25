@@ -85,8 +85,9 @@ static func symbol(channel: int, size: float, color: Color) -> MeshInstance3D:
 
 # ----------------------------------------------------------------- rune stone
 
-## A floating stone the spirit can slide: origin at its lower corner, 1 x 1 x 1.
-static func stone(th: Dictionary) -> Node3D:
+## A floating stone the spirit can slide: origin at its lower corner, 1 x 1 x 1. Twin
+## stones carry two pink dots on every side.
+static func stone(th: Dictionary, twin := false) -> Node3D:
 	var root := Node3D.new()
 	var b := Kit.Builder.new()
 	var a: Color = th.stone_a
@@ -104,10 +105,20 @@ static func stone(th: Dictionary) -> Node3D:
 		root.add_child(holder)
 		holder.add_child(box_node(Vector3(0.46, 0.035, 0.02), rune, Vector3(0, 0.17, 0.468)))
 		holder.add_child(box_node(Vector3(0.46, 0.035, 0.02), rune, Vector3(0, -0.17, 0.468)))
-		holder.add_child(box_node(Vector3(0.035, 0.2, 0.02), rune, Vector3(0, 0, 0.468)))
-	var mark := symbol(1, 0.34, Pal.SPIRIT)
-	mark.position = Vector3(0.5, 1.001, 0.5)
-	root.add_child(mark)
+		if twin:
+			for x: float in [-0.12, 0.12]:
+				holder.add_child(box_node(Vector3(0.13, 0.13, 0.024), lit(Pal.TWIN), Vector3(x, 0, 0.468)))
+		else:
+			holder.add_child(box_node(Vector3(0.035, 0.2, 0.02), rune, Vector3(0, 0, 0.468)))
+	if twin:
+		for x: float in [-0.16, 0.16]:
+			var dot := symbol(0, 0.26, Pal.TWIN)
+			dot.position = Vector3(0.5 + x, 1.001, 0.5)
+			root.add_child(dot)
+	else:
+		var mark := symbol(1, 0.34, Pal.SPIRIT)
+		mark.position = Vector3(0.5, 1.001, 0.5)
+		root.add_child(mark)
 	var halo := Kit.glow(Pal.SPIRIT, 1.9, 0.22)
 	halo.position = Vector3(0.5, 0.1, 0.5)
 	halo.name = "Halo"
@@ -116,12 +127,13 @@ static func stone(th: Dictionary) -> Node3D:
 
 
 ## The light rail of a stone: thin beams between its stops and a spark on each stop.
-static func rail(path: Array[Vector3i]) -> Node3D:
+static func rail(path: Array[Vector3i], twin := false) -> Node3D:
 	var root := Node3D.new()
-	var mat := see_through(Color(Pal.SPIRIT.r, Pal.SPIRIT.g, Pal.SPIRIT.b, 0.6), true)
+	var col := Pal.TWIN if twin else Pal.SPIRIT
+	var mat := see_through(Color(col.r, col.g, col.b, 0.6), true)
 	for i in path.size():
 		var p := Vector3(path[i]) + Vector3(0.5, 0.5, 0.5)
-		var dot := Kit.glow(Pal.SPIRIT, 0.46, 0.7)
+		var dot := Kit.glow(col, 0.46, 0.7)
 		dot.position = p
 		root.add_child(dot)
 		if i > 0:
@@ -411,6 +423,106 @@ static func valve(th: Dictionary) -> Node3D:
 	return root
 
 
+# ----------------------------------------------------------------- mushroom and flowers
+
+## A springy mushroom, nearly level with the ground: origin at the middle of its cell.
+## "Cap" is squashed and stretched by the view.
+static func spring() -> Node3D:
+	var root := Node3D.new()
+	var cap := Node3D.new()
+	cap.name = "Cap"
+	root.add_child(cap)
+	var red := Color("f2574f")
+	var b := Kit.Builder.new()
+	b.cone(Vector3.ZERO, 0.0, 0.03, 0.4, 0.46, 14, Color("fff0d8"), Color("fff0d8"), false)
+	b.cone(Vector3.ZERO, 0.03, 0.09, 0.47, 0.4, 14, red.darkened(0.12), red, false)
+	b.cone(Vector3.ZERO, 0.09, 0.13, 0.4, 0.22, 14, red, red.lightened(0.12))
+	cap.add_child(mesh_node(b, false))
+	# White dots: one in the middle, a ring of them round it.
+	var white := lit(Color("fffaf0"))
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.5
+	disc.bottom_radius = 0.5
+	disc.height = 0.02
+	disc.radial_segments = 12
+	for i in 7:
+		var ang := TAU * i / 6.0
+		var middle := i == 6
+		var at := Vector3(0, 0.131, 0) if middle else Vector3(cos(ang) * 0.31, 0.112, sin(ang) * 0.31)
+		var size := 0.2 if middle else 0.13
+		var dot := Kit.part(disc, white, at, Vector3(size, 1.0, size))
+		if not middle:
+			dot.rotation = Vector3(sin(ang) * 0.22, 0, -cos(ang) * 0.22)
+		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cap.add_child(dot)
+	var halo := Kit.glow(Color("ffb08a"), 1.5, 0.2)
+	halo.position.y = 0.2
+	halo.name = "Halo"
+	root.add_child(halo)
+	return root
+
+
+## One of two flowers that lead to each other: petals flat on the ground round a turning
+## whirl of light. Origin at the middle of its cell. Each pair has a colour and a number
+## of petals of its own.
+static func portal(pair: int) -> Node3D:
+	var root := Node3D.new()
+	var col: Color = Pal.PETALS[pair % Pal.PETALS.size()]
+	var petals: int = [6, 8, 5][pair % 3]
+	var b := Kit.Builder.new()
+	# Dark leaves underneath, so that the flower stands out from any ground.
+	var leaf := Color("2f6b5a")
+	for i in petals:
+		var ang := TAU * (i + 0.5) / petals
+		var out := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-out.z, 0, out.x) * (1.1 / petals)
+		b.tri(Vector3(0, 0.012, 0), out * 0.34 + side + Vector3(0, 0.02, 0), out * 0.5 + Vector3(0, 0.012, 0), Vector3.UP, leaf, leaf, leaf.lightened(0.25))
+		b.tri(Vector3(0, 0.012, 0), out * 0.34 - side + Vector3(0, 0.02, 0), out * 0.5 + Vector3(0, 0.012, 0), Vector3.UP, leaf, leaf.darkened(0.15), leaf.lightened(0.25))
+	b.cone(Vector3.ZERO, 0.02, 0.05, 0.3, 0.26, 14, col.darkened(0.45), col.darkened(0.35))
+	for i in petals:
+		var ang := TAU * i / petals
+		var out := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-out.z, 0, out.x)
+		var wide := 1.05 / petals
+		var tint := col.lightened(0.08 if i % 2 == 0 else 0.0)
+		var tip := out * 0.49 + Vector3(0, 0.05, 0)
+		var left := out * 0.33 + side * wide + Vector3(0, 0.07, 0)
+		var right := out * 0.33 - side * wide + Vector3(0, 0.07, 0)
+		var base := out * 0.12 + Vector3(0, 0.03, 0)
+		b.tri(base, left, tip, Vector3.UP, tint.darkened(0.15), tint, tint.lightened(0.35))
+		b.tri(base, right, tip, Vector3.UP, tint.darkened(0.15), tint, tint.lightened(0.35))
+	var flower := MeshInstance3D.new()
+	flower.mesh = b.commit(_vertex_lit())
+	flower.material_override = _vertex_lit()
+	flower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(flower)
+	var whirl := Node3D.new()
+	whirl.name = "Whirl"
+	whirl.position.y = 0.085
+	root.add_child(whirl)
+	var w := Kit.Builder.new()
+	for arm in 3:
+		var turn := TAU * arm / 3.0
+		for i in 7:
+			var a0 := turn + i * 0.42
+			var a1 := turn + (i + 1) * 0.42
+			var r0 := 0.27 - i * 0.034
+			var r1 := 0.27 - (i + 1) * 0.034
+			var p0 := Vector3(cos(a0), 0, sin(a0))
+			var p1 := Vector3(cos(a1), 0, sin(a1))
+			w.quad(p0 * r0, p1 * r1, p1 * maxf(r1 - 0.06, 0.0), p0 * maxf(r0 - 0.06, 0.0), Vector3.UP, Color.WHITE, Color.WHITE, col.lightened(0.5), col.lightened(0.5))
+	var spiral := MeshInstance3D.new()
+	spiral.mesh = w.commit(_vertex_lit())
+	spiral.material_override = _vertex_lit()
+	spiral.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	whirl.add_child(spiral)
+	var halo := Kit.glow(col, 1.7, 0.5)
+	halo.position.y = 0.3
+	halo.name = "Halo"
+	root.add_child(halo)
+	return root
+
+
 # ----------------------------------------------------------------- collectibles and goal
 
 static func dew() -> Node3D:
@@ -487,8 +599,166 @@ static func star_lantern(th: Dictionary, big := false) -> Node3D:
 
 # ----------------------------------------------------------------- scenery
 
-## A tree for a "T" cell: origin at the middle of the cell, on the ground.
+## A tree for a "T" cell: origin at the middle of the cell, on the ground. Every place has
+## its own kind (th.tree).
 static func add_tree(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	match str(th.get("tree", "round")):
+		"mushroom":
+			_add_big_mushroom(b, at, th, seed_value)
+		"pine":
+			_add_pine(b, at, th, seed_value)
+		"desert":
+			if seed_value % 5 < 3:
+				_add_cactus(b, at, th, seed_value)
+			else:
+				_add_palm(b, at, th, seed_value)
+		"bamboo":
+			_add_bamboo(b, at, th, seed_value)
+		"crystal":
+			_add_crystals(b, at, th, seed_value)
+		"star":
+			_add_star_tree(b, at, th, seed_value)
+		_:
+			_add_round_tree(b, at, th, seed_value)
+
+
+static func _add_big_mushroom(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var r1 := Kit.hash2(seed_value, 1)
+	var r3 := Kit.hash2(seed_value, 3)
+	var stem: Color = th.trunk
+	var cap: Color = th.crown[seed_value % th.crown.size()]
+	var hi: Color = th.crown_hi
+	var height := 0.75 + r3 * 0.55
+	var p := at + Vector3((r1 - 0.5) * 0.12, 0, (r3 - 0.5) * 0.12)
+	b.cone(p, 0.0, height, 0.17, 0.11, 8, stem.darkened(0.16), stem)
+	b.cone(p, height - 0.02, height + 0.12, 0.2, 0.5, 11, stem.darkened(0.1), stem.darkened(0.04), false)
+	b.cone(p, height + 0.12, height + 0.34, 0.52, 0.38, 11, cap.darkened(0.14), cap, false)
+	b.cone(p, height + 0.34, height + 0.52, 0.38, 0.12, 11, cap, cap.lightened(0.14))
+	for i in 5:
+		var ang := TAU * i / 5.0 + r1 * 2.0
+		b.blob(p + Vector3(cos(ang) * 0.43, height + 0.27, sin(ang) * 0.43), Vector3(0.075, 0.075, 0.075), hi, hi.lightened(0.3), seed_value + i, 0.0, 0)
+	b.blob(p + Vector3(0, height + 0.52, 0), Vector3(0.1, 0.05, 0.1), hi, hi.lightened(0.3), seed_value, 0.0, 0)
+	# A little one at its foot.
+	var q := p + Vector3(0.28, 0, 0.24)
+	b.cone(q, 0.0, 0.2, 0.05, 0.04, 6, stem.darkened(0.1), stem)
+	b.cone(q, 0.18, 0.33, 0.15, 0.0, 8, cap, cap.lightened(0.25))
+
+
+static func _add_pine(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var r1 := Kit.hash2(seed_value, 1)
+	var r3 := Kit.hash2(seed_value, 3)
+	var green: Color = th.crown[seed_value % th.crown.size()]
+	var snow: Color = th.crown_hi
+	var trunk: Color = th.trunk
+	var p := at + Vector3((r1 - 0.5) * 0.12, 0, (r3 - 0.5) * 0.12)
+	var k := 0.9 + r3 * 0.35
+	b.cone(p, 0.0, 0.4, 0.1, 0.08, 6, trunk.darkened(0.15), trunk, false)
+	for i in 3:
+		var y0 := (0.3 + i * 0.42) * k
+		var wide := 0.5 - i * 0.12
+		b.cone(p, y0, y0 + 0.34 * k, wide, wide * 0.42, 8, Color(green.darkened(0.12), 0.25), Color(green.lerp(snow, 0.25), 0.3), false, true, r1 + i * 0.4)
+		b.cone(p, y0 + 0.24 * k, y0 + 0.6 * k, wide * 0.62, 0.0, 8, Color(snow.darkened(0.05), 0.3), Color(snow, 0.35), true, false, r1 + i * 0.4)
+
+
+static func _add_cactus(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var r3 := Kit.hash2(seed_value, 3)
+	var green: Color = th.crown[seed_value % th.crown.size()]
+	var hi: Color = th.crown_hi
+	var h := 0.95 + r3 * 0.4
+	var lo := Color(green.darkened(0.15), 0.0)
+	var top := Color(green.lerp(hi, 0.35), 0.0)
+	b.cone(at, 0.0, h, 0.2, 0.18, 9, lo, top, false)
+	b.cone(at, h, h + 0.13, 0.18, 0.06, 9, top, top.lightened(0.1))
+	for side: float in [-1.0, 1.0]:
+		var y := h * (0.42 if side < 0.0 else 0.58)
+		var elbow := at + Vector3(side * 0.3, y, 0)
+		b.box(at + Vector3(minf(side * 0.14, side * 0.36), y - 0.08, -0.08), at + Vector3(maxf(side * 0.14, side * 0.36), y + 0.08, 0.08), top, top, lo)
+		b.cone(elbow, -0.08, 0.34, 0.1, 0.09, 8, lo, top, false)
+		b.cone(elbow, 0.34, 0.42, 0.09, 0.03, 8, top, top.lightened(0.1))
+	var bloom: Color = th.flowers[seed_value % th.flowers.size()]
+	b.blob(at + Vector3(0.03, h + 0.16, 0), Vector3(0.1, 0.07, 0.1), Color(bloom, 0.0), Color(bloom.lightened(0.3), 0.0), seed_value, 0.1, 0)
+
+
+static func _add_palm(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var r1 := Kit.hash2(seed_value, 1)
+	var trunk: Color = th.trunk
+	var green: Color = th.crown[seed_value % th.crown.size()]
+	var hi: Color = th.crown_hi
+	var lean := Vector3(cos(r1 * TAU), 0, sin(r1 * TAU)) * 0.05
+	var p := at - lean * 2.0
+	for i in 5:
+		b.cone(p, i * 0.27, (i + 1) * 0.27 + 0.02, 0.12 - i * 0.012, 0.085 - i * 0.008, 7, trunk.darkened(0.14), trunk, true)
+		p += lean
+	var top := p + Vector3(0, 1.36, 0)
+	for i in 7:
+		var ang := TAU * i / 7.0 + r1
+		var out := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-out.z, 0, out.x) * 0.13
+		var mid := top + out * 0.32 + Vector3(0, 0.1, 0)
+		var tip := top + out * 0.62 + Vector3(0, -0.2, 0)
+		var c0 := Color(green.darkened(0.1), 0.2)
+		var c1 := Color(green, 0.5)
+		var c2 := Color(hi, 0.9)
+		for face: float in [1.0, -1.0]:
+			b.tri(top, mid + side, mid - side, Vector3.UP * face, c0, c1, c1)
+			b.tri(mid + side, mid - side, tip, Vector3.UP * face, c1, c1, c2)
+	for i in 3:
+		var ang := TAU * i / 3.0 + r1
+		b.blob(top + Vector3(cos(ang) * 0.1, -0.08, sin(ang) * 0.1), Vector3(0.07, 0.07, 0.07), Color("8a5a3c"), Color("b07a4c"), i, 0.0, 0)
+
+
+static func _add_bamboo(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var stalk: Color = th.trunk
+	var hi: Color = th.crown_hi
+	for i in 4:
+		var r := Kit.hash2(seed_value, i + 1)
+		var ang := TAU * i / 4.0 + Kit.hash2(seed_value, 9) * 2.0
+		var p := at + Vector3(cos(ang), 0, sin(ang)) * (0.16 + 0.12 * r)
+		var joint := 0.34 + r * 0.08
+		var tint := stalk.lerp(hi, 0.3 * r)
+		for k in 5:
+			var y := k * joint
+			b.cone(p, y, y + joint - 0.02, 0.055, 0.05, 6, Color(tint.darkened(0.12), k * 0.08), Color(tint, k * 0.08 + 0.08), false)
+			b.cone(p, y + joint - 0.03, y + joint, 0.064, 0.064, 6, Color(tint.lightened(0.2), k * 0.08 + 0.08), Color(tint.lightened(0.2), k * 0.08 + 0.08))
+		var leaf: Color = th.crown[(seed_value + i) % th.crown.size()]
+		for k in 4:
+			var a := ang + k * 1.7
+			var y := joint * (2.6 + k * 0.7)
+			b.blob(p + Vector3(cos(a) * 0.17, y, sin(a) * 0.17), Vector3(0.22, 0.09, 0.22), Color(leaf.darkened(0.08), 0.5), Color(leaf.lerp(hi, 0.45), 0.8), seed_value + i * 7 + k, 0.3, 0)
+
+
+static func _add_crystals(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var hi: Color = th.crown_hi
+	for i in 5:
+		var r := Kit.hash2(seed_value, i + 1)
+		var ang := TAU * i / 4.0 + Kit.hash2(seed_value, 9) * 3.0
+		var middle := i == 4
+		var p := at if middle else at + Vector3(cos(ang), 0, sin(ang)) * 0.27
+		var h := (1.25 + r * 0.5) if middle else (0.45 + r * 0.45)
+		var wide := 0.2 if middle else 0.12
+		var col: Color = th.crown[(seed_value + i) % th.crown.size()]
+		b.cone(p, 0.0, h * 0.72, wide * 0.75, wide, 6, Color(col.darkened(0.3), 0.0), Color(col, 0.0), false, false, r * 2.0)
+		b.cone(p, h * 0.72, h, wide, 0.0, 6, Color(col.lerp(hi, 0.35), 0.0), Color(hi, 0.0), true, false, r * 2.0)
+
+
+static func _add_star_tree(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
+	var r1 := Kit.hash2(seed_value, 1)
+	var trunk: Color = th.trunk
+	var hi: Color = th.crown_hi
+	b.cone(at, 0.0, 1.25, 0.1, 0.05, 6, trunk.darkened(0.1), trunk.lightened(0.1), false, false, r1 * 3.0)
+	for i in 6:
+		var r := Kit.hash2(seed_value, i + 3)
+		var ang := i * 2.4 + r1 * 3.0
+		var out := 0.0 if i == 5 else 0.3 - i * 0.02
+		var p := at + Vector3(cos(ang) * out, 0.72 + i * 0.16, sin(ang) * out)
+		var size := 0.17 + r * 0.06
+		var col: Color = th.crown[(seed_value + i) % th.crown.size()]
+		# A star is two pointed shapes stuck together at their wide ends.
+		b.cone(p, 0.0, size, size * 0.85, 0.0, 5, Color(col, 0.6), Color(hi, 0.7), true, false, ang)
+		b.cone(p, -size, 0.0, 0.0, size * 0.85, 5, Color(col.darkened(0.2), 0.5), Color(col, 0.6), false, false, ang)
+
+
+static func _add_round_tree(b: Kit.Builder, at: Vector3, th: Dictionary, seed_value: int) -> void:
 	var r1 := Kit.hash2(seed_value, 1)
 	var r2 := Kit.hash2(seed_value, 2)
 	var r3 := Kit.hash2(seed_value, 3)

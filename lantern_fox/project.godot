@@ -11,8 +11,8 @@ config_version=5
 [application]
 
 config/name="提灯小狐"
-config/description="小狐栗子提着灯走过云海上的浮岛，你是住在灯里的萤灵，伸手挪动刻着光纹的机关。一款锻炼空间想象、先后顺序和合作思维的原创解谜冒险游戏，二十盏星灯，越往后越难。"
-config/version="1.0.0"
+config/description="小狐栗子提着灯走过云海上的浮岛，你是住在灯里的萤灵，伸手挪动刻着光纹的机关。一款锻炼空间想象、先后顺序和合作思维的原创解谜冒险游戏，六十盏星灯分十二章，一点一点变难。"
+config/version="2.0.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/quit_on_go_back=false

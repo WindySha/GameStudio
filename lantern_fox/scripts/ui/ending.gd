@@ -17,7 +17,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UI.theme()
 	var island := Levels.showcase().duplicate(true)
-	island["chapter"] = 3
+	island["chapter"] = 11
 	_sim = Sim.new()
 	_sim.load_level(island)
 	_sim.won = true
@@ -44,14 +44,14 @@ func _ready() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)
 	pad.add_child(col)
-	col.add_child(UI.label("二十盏星灯，都亮了", 46, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(UI.label("六十盏星灯，都亮了", 46, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var dew := Game.total_dew()
 	var total := Levels.count() * 3
 	var lines := [
 		"云海又有了光。夜里赶路的旅人，再也不会迷路。",
 		"栗子说，要是没有你这只看不见的手，他连第一道深谷都过不去。",
 		"你们一共找到了 %d 颗露珠（一共 %d 颗）。" % [dew, total],
-		"六十颗全找齐了——你是真正的点灯人！" if dew >= total else "还有露珠藏在岛上。回去找找看？",
+		"一百八十颗全找齐了——你是真正的点灯人！" if dew >= total else "还有露珠藏在岛上。回去找找看？",
 	]
 	for line: String in lines:
 		col.add_child(UI.wrapped(line, 25, 520.0))

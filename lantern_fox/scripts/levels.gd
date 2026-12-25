@@ -50,6 +50,22 @@ static func valve(x: int, z: int) -> Dictionary:
 	return {"t": "valve", "x": x, "z": z}
 
 
+## A mushroom: a jump from it goes three blocks up.
+static func spring(x: int, z: int) -> Dictionary:
+	return {"t": "spring", "x": x, "z": z}
+
+
+## Two flowers, at [x, z] each: step into one, come out of the other.
+static func portal(a: Array, b: Array) -> Dictionary:
+	return {"t": "portal", "a": a, "b": b}
+
+
+## The second of two twin stones: write it right after the first. Whenever one of them
+## moves along its rail, the other moves the same number of stops along its own.
+static func twin(from: Array, moves: String, at := 0) -> Dictionary:
+	return {"t": "stone", "from": from, "moves": moves, "at": at, "twin": true}
+
+
 static func dew(x: int, y: int, z: int) -> Dictionary:
 	return {"t": "dew", "x": x, "y": y, "z": z}
 
@@ -59,7 +75,18 @@ const CHAPTER_LINES := [
 	"湖水涨涨落落，木桥吱呀吱呀地转。",
 	"晚霞里住着爱扎人的小刺团。",
 	"只有光，才能打开通往灯塔的门。",
+	"灯塔一亮，照见了更远的云海：那边还有四十盏灯。",
+	"雪地里静悄悄的，只有木桥还在转。",
+	"这里的花会送人：走进一朵，从另一朵出来。",
+	"沙漠中间藏着一汪水，水底下有路。",
+	"竹林里的石头都是双胞胎。",
+	"火山睡着了，刺团们在上面散步。",
+	"水晶洞里，每一束光都有事要做。",
+	"走过银河，就是最后一盏灯。",
 ]
+
+## Which of the four chapter tunes plays in each chapter.
+const CHAPTER_MUSIC := [1, 2, 3, 4, 1, 4, 2, 3, 1, 3, 2, 4]
 
 
 ## The island behind the title: nothing to solve, only to look at.
@@ -101,6 +128,8 @@ static func get_level(number: int) -> Dictionary:
 static func all() -> Array:
 	if _all.is_empty():
 		_all = _build()
+		# The islands beyond the lighthouse have a file of their own.
+		_all.append_array(load("res://scripts/levels_far.gd").build())
 		for i in _all.size():
 			_all[i]["number"] = i + 1
 	return _all

@@ -311,6 +311,10 @@ func settle(st: PackedInt32Array) -> void:
 			_lanes.append([v - n, v - n])
 			continue
 		var gy := lane_y[i]
+		# A gate that shuts right under a walking critter: nobody can tell on which side it
+		# ends up, so no plan may count on that.
+		if not _lane_level(c, v, gy):
+			_dead = true
 		var lo := v
 		var hi := v
 		while lo > 0 and _lane_open(c, lo - 1, gy):
@@ -320,15 +324,28 @@ func settle(st: PackedInt32Array) -> void:
 		_lanes.append([lo, hi])
 		for j in range(lo, hi + 1):
 			_danger[_i(c.path[j].x, c.path[j].y, gy)] = true
+	# Standing about where a critter walks only goes well for so long.
+	if strict and _danger.has(st[0]):
+		_dead = true
+
+
+## The ground of a lane is where it should be (no gate stands in it, no lift).
+func _lane_level(c: Sim.Critter, j: int, gy: int) -> bool:
+	var cell := c.path[j]
+	if sim.height_at(cell.x, cell.y) == gy:
+		return true
+	var p := sim.pillar_at(cell)
+	return p != null and _tops[p.index] == gy
 
 
 func _lane_open(c: Sim.Critter, j: int, gy: int) -> bool:
-	var cell := c.path[j]
-	if sim.height_at(cell.x, cell.y) != gy:
-		var p := sim.pillar_at(cell)
-		if p == null or _tops[p.index] != gy:
-			return false
-	return _o(cell.x, cell.y, gy) == 0
+	return _lane_level(c, j, gy) and _o(c.path[j].x, c.path[j].y, gy) == 0
+
+
+## Between which stops of its lane each critter can walk in a settled state.
+func lanes_of(st: PackedInt32Array) -> Array:
+	settle(st)
+	return _lanes.duplicate(true)
 
 
 func _trace(hero: Vector3i) -> PackedByteArray:
@@ -376,33 +393,21 @@ func moves(st: PackedInt32Array) -> Array:
 	var h := node_of(st[0])
 	_hero_moves(st, h, out)
 
+	# Touching anything else bursts the bubble round a held critter: not while the fox is
+	# standing on it.
+	if _on_bubble(st, h):
+		_critter_moves(st, h, out)
+		return out
+
 	# Stones.
 	for i in sim.stones.size():
-		var s: Sim.Stone = sim.stones[i]
-		var k := st[F_STONE + i]
-		var here := s.path[k]
-		var rides := h == here + Vector3i(0, 1, 0)
+		if sim.stones[i].twin >= 0 and sim.stones[i].twin < i:
+			continue
 		for step: int in [-1, 1]:
-			var k2 := k + step
-			if k2 < 0 or k2 >= s.path.size():
-				continue
-			var to := s.path[k2]
-			if _o(to.x, to.z, to.y) == 1:
-				continue
 			var next := st.duplicate()
-			if rides:
-				var up := to + Vector3i(0, 1, 0)
-				if up != here and _o(up.x, up.z, up.y) != 0:
-					continue
-				if up.y >= H:
-					continue
-				next[0] = node_index(up)
-			elif h == to:
-				continue
-			next[F_STONE + i] = k2
-			_press_toggle(next, Vector2i(to.x, to.z), to.y)
-			_drop_holds(next, -1)
-			out.append([next, 1, ["stone", i, k2]])
+			if _shift_stone(st, next, h, i, step) and (sim.stones[i].twin < 0 or _shift_stone(st, next, h, sim.stones[i].twin, step)):
+				_drop_holds(next, -1)
+				out.append([next, 1, ["stone", i, st[F_STONE + i] + step]])
 
 	# Bridges.
 	for i in sim.bridges.size():
@@ -461,12 +466,28 @@ func moves(st: PackedInt32Array) -> Array:
 			_drop_holds(next, -1)
 			out.append([next, 1, ["valve"]])
 
-	# Critters.
+	_critter_moves(st, h, out)
+	return out
+
+
+func _on_bubble(st: PackedInt32Array, h: Vector3i) -> bool:
+	for i in sim.critters.size():
+		var path := sim.critters[i].path
+		var v := st[F_CRITTER + i] - path.size()
+		if v >= 0 and h == Vector3i(path[v].x, lane_y[i] + 1, path[v].y):
+			return true
+	return false
+
+
+func _critter_moves(st: PackedInt32Array, h: Vector3i, out: Array) -> void:
+	var on_bubble := _on_bubble(st, h)
 	for i in sim.critters.size():
 		var c: Sim.Critter = sim.critters[i]
 		var n := c.path.size()
 		var v := st[F_CRITTER + i]
 		if v < n:
+			if on_bubble:
+				continue
 			var gy := lane_y[i]
 			for j in range(_lanes[i][0], _lanes[i][1] + 1):
 				var cell := c.path[j]
@@ -501,7 +522,31 @@ func moves(st: PackedInt32Array) -> Array:
 				var next := st.duplicate()
 				next[F_CRITTER + i] = k
 				out.append([next, 1, ["release", i]])
-	return out
+
+
+## Moves one stone one stop on (from the state "st" into "next"), with the fox if it
+## stands on it. False if something is in the way.
+func _shift_stone(st: PackedInt32Array, next: PackedInt32Array, h: Vector3i, i: int, step: int) -> bool:
+	var s: Sim.Stone = sim.stones[i]
+	var k2 := st[F_STONE + i] + step
+	if k2 < 0 or k2 >= s.path.size():
+		return false
+	var here := s.path[k2 - step]
+	var to := s.path[k2]
+	if _o(to.x, to.z, to.y) == 1:
+		return false
+	if h == here + Vector3i(0, 1, 0):
+		var up := to + Vector3i(0, 1, 0)
+		if up != here and _o(up.x, up.z, up.y) != 0:
+			return false
+		if up.y >= H:
+			return false
+		next[0] = node_index(up)
+	elif h == to:
+		return false
+	next[F_STONE + i] = k2
+	_press_toggle(next, Vector2i(to.x, to.z), to.y)
+	return true
 
 
 func _drop_holds(st: PackedInt32Array, except: int) -> void:
@@ -543,6 +588,16 @@ func _add_hero(st: PackedInt32Array, x: int, z: int, y: int, out: Array, how: St
 	var next := st.duplicate()
 	next[0] = idx
 	_press_toggle(next, Vector2i(x, z), y)
+	# Into a flower and out of the other one, unless something covers that.
+	var flower := sim.portal_at(Vector3i(x, y, z))
+	if not flower.is_empty():
+		var po: Sim.Portal = flower[0]
+		var end: int = 1 - flower[1]
+		if _o(po.cells[end].x, po.cells[end].y, po.y[end]) == 0:
+			var there := _i(po.cells[end].x, po.cells[end].y, po.y[end])
+			if strict and _danger.has(there):
+				return
+			next[0] = there
 	out.append([next, 0, [how, Vector3i(x, y, z)]])
 
 
@@ -568,11 +623,15 @@ func _hero_moves(st: PackedInt32Array, h: Vector3i, out: Array) -> void:
 			if _on_plate(h) and sim.pillar_at(Vector2i(fx, fz)) != null:
 				continue
 			var land2 := _drop(fx, fz, h.y)
-			# Only worth a jump if the cell in between cannot simply be walked.
-			if land2 > 0 and not _surface(nx, nz, h.y):
+			# Only worth a jump if the cell in between cannot simply be walked, or if
+			# stepping on it does something (a flower, or a switch).
+			var plain := _surface(nx, nz, h.y) and sim.portal_at(Vector3i(nx, h.y, nz)).is_empty() and not _on_toggle(nx, nz, h.y)
+			if land2 > 0 and not plain:
 				_add_hero(st, fx, fz, land2, out, "leap")
 			if _surface(fx, fz, h.y + 1) and _o(nx, nz, h.y + 2) == 0:
 				_add_hero(st, fx, fz, h.y + 1, out, "leap")
+	if sim.springs.size() > 0:
+		_spring_moves(st, h, out)
 	if strict:
 		return
 	# Things only a nimble player does: diagonal steps and leaps.
@@ -592,6 +651,38 @@ func _hero_moves(st: PackedInt32Array, h: Vector3i, out: Array) -> void:
 			var land := _drop(tx, tz, h.y)
 			if land > 0:
 				_add_hero(st, tx, tz, land, out, "leap")
+
+
+## Off a mushroom: up to three blocks high, onto the next cell; or straight up and down
+## again, for the dew that hangs above it. A nimble player also clears a gap on the way or
+## leaves cornerwise.
+func _spring_moves(st: PackedInt32Array, h: Vector3i, out: Array) -> void:
+	var spring := sim.spring_at(Vector2i(h.x, h.z))
+	if spring == null or spring.y != h.y:
+		return
+	var room := 0
+	while room < 3 and _o(h.x, h.z, h.y + room + 1) == 0:
+		room += 1
+	var bits := st[F_DEW]
+	for dw in sim.dews:
+		if dw.node.x == h.x and dw.node.z == h.z and dw.node.y > h.y and dw.node.y <= h.y + room:
+			bits |= 1 << dw.index
+	if bits != st[F_DEW]:
+		var next := st.duplicate()
+		next[F_DEW] = bits
+		out.append([next, 0, ["bounce", h]])
+	for up in range(2, room + 1):
+		var y := h.y + up
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				var far := absi(dx) + absi(dz)
+				if far == 0 or (strict and far > 1):
+					continue
+				if not _surface(h.x + dx, h.z + dz, y):
+					continue
+				if far > 1 and not _air_way(Vector3i(h.x, y, h.z), h.x + dx, h.z + dz, true):
+					continue
+				_add_hero(st, h.x + dx, h.z + dz, y, out, "spring")
 
 
 ## Loose rules: can the fox get through the air from its cell to the cell (tx, tz), up
@@ -617,6 +708,13 @@ func _air_way(h: Vector3i, tx: int, tz: int, head: bool) -> bool:
 			var x := h.x + i * sx
 			var z := h.z + j * sz
 			reach[Vector2i(i, j)] = from_side and _o(x, z, h.y) == 0 and (_o(x, z, h.y + 1) == 0 or nx + nz <= 2)
+	return false
+
+
+func _on_toggle(x: int, z: int, y: int) -> bool:
+	for p: Sim.Plate in toggles:
+		if p.cell.x == x and p.cell.y == z and p.y == y:
+			return true
 	return false
 
 

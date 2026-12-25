@@ -39,7 +39,7 @@ func _ready() -> void:
 	name_label.add_theme_color_override("font_outline_color", Color(0.1, 0.13, 0.3, 0.85))
 	name_label.add_theme_constant_override("outline_size", 18)
 	col.add_child(name_label)
-	col.add_child(UI.outlined("和灯里的萤灵一起，点亮云海上的二十盏星灯", 27, Color(1, 1, 1, 0.95)))
+	col.add_child(UI.outlined("和灯里的萤灵一起，点亮云海上的六十盏星灯", 27, Color(1, 1, 1, 0.95)))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 34)
 	col.add_child(gap)
@@ -139,7 +139,7 @@ func _show_story() -> void:
 		"一场大风吹过，星灯全灭了。只有小狐栗子手里的提灯还亮着。",
 		"灯里住着一只萤灵——那就是你。栗子的脚去不了的地方，你的手够得着：",
 		"刻着光纹的石头、木桥和镜子，都听你的话。",
-		"一个走路，一个帮忙，把二十盏星灯一盏一盏点亮吧。",
+		"一个走路，一个帮忙，把六十盏星灯一盏一盏点亮吧。",
 	]
 	for line: String in lines:
 		col.add_child(UI.wrapped(line, 25, 720.0))

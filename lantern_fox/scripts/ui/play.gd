@@ -8,6 +8,8 @@ extends Control
 ##            the glowing things: drag stones and critters, turn bridges, tap mirrors
 ##   view   - a finger (or the mouse) dragged over empty space turns the island round;
 ##            so do Q / E, the gamepad's d-pad and the round button at the top
+## The stick only lives in its own corner of the screen: everywhere else, on the left as
+## well as on the right, a finger on empty space turns the view and never moves the fox.
 
 const Sim = preload("res://scripts/sim/sim.gd")
 const Levels = preload("res://scripts/levels.gd")
@@ -17,15 +19,23 @@ const LevelView = preload("res://scripts/view/level_view.gd")
 const Bot = preload("res://scripts/bot.gd")
 
 const TICK := 1.0 / 60.0
+const LIGHTHOUSE := 20
 const STICK_R := 92.0
 const JUMP_R := 66.0
+## The corner at the bottom left in which a finger takes the stick (width, height).
+const STICK_CORNER := Vector2(330, 326)
 const NO_POINTER := -100
 const MOUSE := -1
 const PAD := -2
 const MOUSE_ALT := -3
-## How far the view turns when a finger crosses the whole screen (sideways, up and down).
-const LOOK_TURN := 3.2
-const LOOK_TILT := 1.6
+## How far the view turns when a finger travels the height of the screen (sideways, up and
+## down). Measured by the height, so that a long phone turns no slower than a tablet.
+const LOOK_TURN := 2.9
+const LOOK_TILT := 1.5
+## A finger has to move this far before it turns the view, and this far up or down before
+## it also tips it: a sideways swipe is never perfectly level.
+const LOOK_SLACK := 8.0
+const TILT_SLACK := 22.0
 const KEY_TURN_SPEED := 1.9
 const TURN_TIP := "想换个方向看小岛？{用手指在空白的地方拖一拖|用鼠标在空白处拖一拖，或按 Q / E}；右上角的圆箭头一次转四分之一圈。"
 
@@ -46,6 +56,9 @@ var _look_id := NO_POINTER
 var _look_last := Vector2.ZERO
 var _look_start := Vector2.ZERO
 var _look_moved := false
+## What a touch on empty space does if it turns out to be a tap: "", "jump" or "fox".
+var _look_tap := ""
+var _tilt_used := 0.0
 var _key_turning := false
 var _tip_next := ""
 var _tip_is_turn := false
@@ -88,7 +101,7 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(sim)
 	_build_hud()
-	Audio.music("ch%d" % (int(level.chapter) + 1))
+	Audio.music("ch%d" % Levels.CHAPTER_MUSIC[int(level.chapter)])
 	_pad_cursor = get_viewport_rect().size * 0.5
 	_log_timer = 1.0 if Game.debug.get("log", false) or Game.args.has("--log") else -1.0
 	# Debug: start with the island turned (degrees).
@@ -296,32 +309,71 @@ func _input(event: InputEvent) -> void:
 func _touch_down(id: int, pos: Vector2) -> void:
 	if _over_hud(pos):
 		return
-	var size := get_viewport_rect().size
-	if _jump_id == NO_POINTER and pos.distance_to(_jump_centre()) < JUMP_R * 1.4:
+	var to_jump := pos.distance_to(_jump_centre())
+	if _jump_id == NO_POINTER and to_jump < JUMP_R * 1.2:
 		_jump_id = id
 		_jump_queued = true
 		return
-	var in_stick_zone := pos.x < size.x * 0.42 and pos.y > size.y * 0.28
+	var takes_stick := _stick_id == NO_POINTER and _in_stick_corner(pos)
 	# In the stick's corner a finger must really land on a thing to take hold of it.
-	if _spirit_id == NO_POINTER and _spirit_down(id, pos, 14.0 if in_stick_zone and _stick_id == NO_POINTER else 58.0):
+	if _spirit_id == NO_POINTER and _spirit_down(id, pos, 14.0 if takes_stick else 58.0):
 		return
-	if _stick_id == NO_POINTER and pos.x < size.x * 0.5:
+	if takes_stick:
 		_stick_id = id
 		_stick_origin = pos
 		_stick = Vector2.ZERO
 		return
-	# A finger with nothing else to do takes hold of the island itself.
-	_look_down(id, pos)
+	# A finger with nothing else to do takes hold of the island itself. If it does not move
+	# but only taps, it may still have meant the jump button beside it.
+	_look_down(id, pos, "jump" if to_jump < JUMP_R * 1.8 else "")
+
+
+func _in_stick_corner(pos: Vector2) -> bool:
+	return pos.x < STICK_CORNER.x and pos.y > get_viewport_rect().size.y - STICK_CORNER.y
 
 
 ## A finger or the mouse comes down on empty space: from here on it turns the view.
-func _look_down(id: int, pos: Vector2) -> void:
+func _look_down(id: int, pos: Vector2, tap := "") -> void:
 	if _look_id != NO_POINTER:
 		return
 	_look_id = id
 	_look_start = pos
 	_look_last = pos
 	_look_moved = false
+	_look_tap = tap
+	_tilt_used = 0.0
+
+
+func _look_move(pos: Vector2) -> void:
+	# A small dead zone, so that a tap never nudges the view.
+	if not _look_moved:
+		if (pos - _look_start).length() < LOOK_SLACK:
+			return
+		_look_moved = true
+		_look_last = pos
+		view.take_hold()
+		return
+	var unit := get_viewport_rect().size.y
+	var d := pos - _look_last
+	_look_last = pos
+	var rise := pos.y - _look_start.y
+	var tilt := signf(rise) * maxf(0.0, absf(rise) - TILT_SLACK)
+	# The island follows the finger: pull right and its near side comes right, pull down
+	# and it tips towards the player.
+	view.turn_by(-d.x * LOOK_TURN / unit, (tilt - _tilt_used) * LOOK_TILT / unit)
+	_tilt_used = tilt
+	_turned()
+
+
+func _look_up() -> void:
+	_look_id = NO_POINTER
+	if _look_moved:
+		view.let_go()
+	elif _look_tap == "jump":
+		_jump_queued = true
+	elif _look_tap == "fox":
+		view.fox.wave()
+		Audio.sfx("hint", 1.5, -8.0)
 
 
 ## The player has found out how to turn the island: no need to tell them any more.
@@ -347,6 +399,10 @@ func _spirit_down(id: int, pos: Vector2, reach: float) -> bool:
 		return false
 	# A thumb looking for the stick must not pet the fox by accident.
 	var hit: Array = view.pick(pos, reach, reach > 20.0)
+	if not hit.is_empty() and hit[0] == LevelView.K_FOX:
+		# The fox waves at a tap; a drag that begins on it turns the island as usual.
+		_look_down(id, pos, "fox")
+		return true
 	if hit.is_empty():
 		return false
 	var kind: int = hit[0]
@@ -371,9 +427,6 @@ func _spirit_down(id: int, pos: Vector2, reach: float) -> bool:
 		LevelView.K_VALVE:
 			sim.release()
 			sim.turn_valve()
-		LevelView.K_FOX:
-			view.fox.wave()
-			Audio.sfx("hint", 1.5, -8.0)
 	return true
 
 
@@ -392,19 +445,7 @@ func _pointer_move(id: int, pos: Vector2) -> void:
 			_stick_origin += (pos - _stick_origin).normalized() * over
 		return
 	if id == _look_id:
-		# A small dead zone, so that a tap never nudges the view.
-		if not _look_moved:
-			if (pos - _look_start).length() < 10.0:
-				return
-			_look_moved = true
-			_look_last = pos
-		var size := get_viewport_rect().size
-		var d := pos - _look_last
-		_look_last = pos
-		# The island follows the finger: pull right and its near side comes right,
-		# pull down and it tips towards the player.
-		view.turn_by(-d.x * LOOK_TURN / size.x, d.y * LOOK_TILT / size.y)
-		_turned()
+		_look_move(pos)
 		return
 	if id != _spirit_id or _drag.is_empty():
 		return
@@ -448,9 +489,7 @@ func _pointer_up(id: int, pos: Vector2) -> void:
 	if id == _jump_id:
 		_jump_id = NO_POINTER
 	if id == _look_id:
-		_look_id = NO_POINTER
-		if _look_moved:
-			view.settle_view()
+		_look_up()
 	if id == _spirit_id:
 		if not _drag.is_empty() and int(_drag.kind) == Sim.K_BRIDGE:
 			# A plain tap gives the bridge one quarter turn.
@@ -494,7 +533,7 @@ func _update_turn_keys(delta: float) -> void:
 		_turned()
 	elif _key_turning:
 		_key_turning = false
-		view.settle_view()
+		view.let_go()
 
 
 ## Gamepad: the right stick moves a little light across the screen, a trigger is its hand.
@@ -620,6 +659,10 @@ func _on_event(e: Array) -> void:
 	match e[0]:
 		"jump":
 			Audio.sfx("jump", randf_range(0.96, 1.06))
+		"spring":
+			Audio.sfx("spring", randf_range(0.97, 1.05))
+		"portal":
+			Audio.sfx("portal")
 		"land":
 			Audio.sfx("land")
 		"poof", "bonk":
@@ -665,8 +708,10 @@ func _on_event(e: Array) -> void:
 # ----------------------------------------------------------------- winning, panels
 
 func _on_win() -> void:
+	# The lighthouse in the middle of the journey is nearly as grand as the very last lantern.
 	var last := number == Levels.count()
-	Audio.sfx("finale" if last else "lantern")
+	var grand := last or number == LIGHTHOUSE
+	Audio.sfx("finale" if grand else "lantern")
 	var mask := 0
 	for dw in sim.dews:
 		if dw.taken:
@@ -678,14 +723,15 @@ func _on_win() -> void:
 	_drag = {}
 	_spirit_id = NO_POINTER
 	_look_id = NO_POINTER
+	view.let_go()
 	_tip_next = ""
 	_tip.visible = false
 	if _driven:
 		return
-	await get_tree().create_timer(4.6 if last else 2.2).timeout
+	await get_tree().create_timer(4.6 if grand else 2.2).timeout
 	if not is_inside_tree():
 		return
-	if not last:
+	if not grand:
 		Audio.sfx("win")
 	_open_win(mask, first_time)
 
@@ -718,7 +764,9 @@ func _modal_card(title_text: String, min_width := 520.0) -> VBoxContainer:
 	create_tween().tween_property(shade, "modulate:a", 1.0, 0.18)
 	_stick_id = NO_POINTER
 	_stick = Vector2.ZERO
+	_jump_id = NO_POINTER
 	_look_id = NO_POINTER
+	view.let_go()
 	if not _drag.is_empty():
 		sim.release()
 		_drag = {}
@@ -743,7 +791,7 @@ func _row(buttons: Array) -> HBoxContainer:
 
 func _open_win(mask: int, first_time: bool) -> void:
 	var last := number == Levels.count()
-	var col := _modal_card("星灯亮了！" if not last else "灯塔亮了！")
+	var col := _modal_card("最后一盏灯，亮了！" if last else ("灯塔亮了！" if number == LIGHTHOUSE else "星灯亮了！"))
 	var drops := Control.new()
 	drops.custom_minimum_size = Vector2(0, 86)
 	drops.draw.connect(func() -> void:
@@ -754,6 +802,8 @@ func _open_win(mask: int, first_time: bool) -> void:
 	var words := ["灯亮了就好。露珠下次再来找。", "找到 1 颗露珠，还有 2 颗藏着呢。", "找到 2 颗露珠，只差 1 颗了！", "三颗露珠全找到了，太棒了！"]
 	var line := UI.label(words[count], 24, UI.CREAM, HORIZONTAL_ALIGNMENT_CENTER)
 	col.add_child(line)
+	if number == LIGHTHOUSE:
+		col.add_child(UI.wrapped("塔顶的光照得好远好远——看，云海那边还有四十座小岛，等着你们去点灯！", 24, 520.0, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	for i in count:
 		get_tree().create_timer(0.25 + 0.22 * i).timeout.connect(func() -> void: Audio.sfx("star", pow(2.0, i * 2.0 / 12.0)))
 	var next_text := "下一盏灯"

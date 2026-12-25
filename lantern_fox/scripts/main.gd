@@ -129,11 +129,12 @@ func _solve() -> void:
 
 func _selftest() -> void:
 	var only := int(Game.arg_value("--level"))
+	var from := int(Game.arg_value("--from"))
 	var failed := 0
 	for level: Dictionary in Levels.all():
-		if only > 0 and level.number != only:
+		if (only > 0 and level.number != only) or level.number < from:
 			continue
-		var r: Dictionary = await Bot.check(level, not Game.args.has("--fast"))
+		var r: Dictionary = await Bot.check(level, not Game.args.has("--fast"), Game.args.has("--deadends"))
 		print("%2d %s  %s" % [r.number, r.name, "OK" if r.ok else "FAILED"])
 		for p: String in r.problems:
 			print("     ! ", p)
@@ -141,6 +142,8 @@ func _selftest() -> void:
 			print("     spirit moves %d (with dew %d, loose %s), searched %d states%s, bot %.0f s, %d ms" % [
 				r.cost, r.full_cost, str(r.get("loose_cost", "-")), r.full_states, " CAPPED" if r.capped else "", r.get("seconds", 0.0), r.get("ms", 0)])
 			print("     ", r.steps)
+			if r.has("dead_ends"):
+				print("     dead ends: %d of %d states" % [r.dead_ends.stuck, r.dead_ends.states])
 			if r.has("loose_cost") and r.loose_cost < r.cost:
 				print("     shortcut for a nimble player: ", r.loose_steps)
 		if not r.ok:

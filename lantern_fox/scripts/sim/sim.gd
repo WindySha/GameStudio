@@ -21,6 +21,7 @@ const AIR_SPEED := 2.8
 const ACCEL := 30.0
 const AIR_ACCEL := 24.0             ## enough to clear a gap from a standing start at the edge
 const JUMP_V := 8.8             ## apex 1.1: one block up, never two
+const SPRING_V := 14.9          ## off a spring mushroom, apex 3.15: three blocks up
 const GRAVITY := 35.2
 const AIR_REACH := 1.3          ## furthest the fox travels sideways in one jump or fall
 const COYOTE := 0.08
@@ -70,6 +71,9 @@ class Stone:
 	var moving := false
 	var blocked := false
 	var last_node := 0
+	## The other half of a pair of twin stones (-1 = a stone on its own). Both always stand
+	## at the same stop of their own rails; the one with the lower index does the thinking.
+	var twin := -1
 	var box: Box
 
 	func pos_at(v: float) -> Vector3:
@@ -197,6 +201,23 @@ class Lily:
 	var box: Box
 
 
+## A mushroom level with the ground: a jump that starts on it goes three blocks up.
+class Spring:
+	var index := 0
+	var cell := Vector2i.ZERO
+	var y := 0
+
+
+## Two flowers. Whoever steps into the middle of one comes out of the other, and has to
+## leave that one before it works again.
+class Portal:
+	var index := 0
+	var cells: Array[Vector2i] = []
+	var y: Array[int] = []
+	var armed := true
+	var refused := false
+
+
 class Dew:
 	var index := 0
 	var pos := Vector3.ZERO
@@ -244,6 +265,8 @@ var receptors: Array[Receptor] = []
 var critters: Array[Critter] = []
 var valves: Array[Valve] = []
 var lilies: Array[Lily] = []
+var springs: Array[Spring] = []
+var portals: Array[Portal] = []
 var dews: Array[Dew] = []
 var boxes: Array[Box] = []
 
@@ -266,6 +289,8 @@ var won := false
 var win_time := 0.0
 var dew_count := 0
 var falls := 0
+## How often the fox has gone through a flower.
+var warps := 0
 var events: Array = []
 
 var _held_kind := -1
@@ -321,7 +346,8 @@ func load_level(level: Dictionary) -> void:
 				"d":
 					_add_dew(Vector3i(x, h, z))
 				"T", "R":
-					solid_h[x + z * w] = h + 3
+					# Nobody climbs a tree, not even off a mushroom.
+					solid_h[x + z * w] = h + 12
 				"w":
 					basin[x + z * w] = 1
 				"l":
@@ -347,6 +373,9 @@ func load_level(level: Dictionary) -> void:
 				s.last_node = int(s.t)
 				s.box = _new_box(K_STONE, s.index)
 				stones.append(s)
+				if spec.get("twin", false):
+					s.twin = s.index - 1
+					stones[s.index - 1].twin = s.index
 			"plate":
 				var pl := Plate.new()
 				pl.index = plates.size()
@@ -435,6 +464,19 @@ func load_level(level: Dictionary) -> void:
 				v.y = height_at(spec.x, spec.z)
 				v.box = _block_box(v.cell, v.y)
 				valves.append(v)
+			"spring":
+				var sp := Spring.new()
+				sp.index = springs.size()
+				sp.cell = Vector2i(spec.x, spec.z)
+				sp.y = height_at(spec.x, spec.z)
+				springs.append(sp)
+			"portal":
+				var po := Portal.new()
+				po.index = portals.size()
+				for at: Array in [spec.a, spec.b]:
+					po.cells.append(Vector2i(at[0], at[1]))
+					po.y.append(height_at(at[0], at[1]))
+				portals.append(po)
 			"dew":
 				_add_dew(Vector3i(spec.x, spec.y, spec.z))
 			_:
@@ -515,6 +557,22 @@ func pillar_at(cell: Vector2i) -> Pillar:
 	return null
 
 
+func spring_at(cell: Vector2i) -> Spring:
+	for sp in springs:
+		if sp.cell == cell:
+			return sp
+	return null
+
+
+## The flower on a node (x, y, z): [portal, which end] or [].
+func portal_at(node: Vector3i) -> Array:
+	for po in portals:
+		for i in 2:
+			if po.cells[i] == Vector2i(node.x, node.z) and po.y[i] == node.y:
+				return [po, i]
+	return []
+
+
 ## Height of the ground a critter walks on in this cell.
 func floor_at(cell: Vector2i) -> float:
 	var p := pillar_at(cell)
@@ -552,19 +610,28 @@ func held_index() -> int:
 	return _held_index
 
 
+## The stone itself and its twin, if it has one.
+func _pair(i: int) -> Array[Stone]:
+	var out: Array[Stone] = [stones[i]]
+	if stones[i].twin >= 0:
+		out.append(stones[stones[i].twin])
+	return out
+
+
 func grab_stone(i: int) -> void:
 	release()
-	stones[i].held = true
-	stones[i].goal = stones[i].t
+	for s in _pair(i):
+		s.held = true
+		s.goal = s.t
 	_held_kind = K_STONE
 	_held_index = i
 	events.append(["grab", K_STONE, i])
 
 
 func drag_stone(i: int, t: float) -> void:
-	var s := stones[i]
-	if s.held:
-		s.goal = clampf(t, 0.0, s.path.size() - 1.0)
+	for s in _pair(i):
+		if s.held:
+			s.goal = clampf(t, 0.0, s.path.size() - 1.0)
 
 
 func grab_critter(i: int) -> void:
@@ -586,9 +653,9 @@ func drag_critter(i: int, s: float) -> void:
 
 func release() -> void:
 	if _held_kind == K_STONE:
-		var s := stones[_held_index]
-		s.held = false
-		s.goal = roundf(s.t)
+		for s in _pair(_held_index):
+			s.held = false
+			s.goal = roundf(s.t)
 		events.append(["release", K_STONE, _held_index])
 	elif _held_kind == K_CRITTER:
 		var c := critters[_held_index]
@@ -667,47 +734,63 @@ func _move_stones(dt: float) -> void:
 	for s in stones:
 		s.box.delta = Vector3.ZERO
 		s.blocked = false
-		var gap := s.goal - s.t
-		if absf(gap) < 0.0005:
-			s.t = s.goal
-			if s.moving and not s.held:
-				s.moving = false
-				events.append(["stone_stop", s.index])
-			s.stuck = 0.0
+	for first in stones:
+		if first.twin >= 0 and first.twin < first.index:
 			continue
-		var dir := 1 if gap > 0.0 else -1
-		var next := (int(floor(s.t + 0.0001)) + 1) if dir > 0 else (int(ceil(s.t - 0.0001)) - 1)
-		next = clampi(next, 0, s.path.size() - 1)
-		var new_t := s.t + dir * minf(absf(gap), STONE_SPEED * dt)
-		if dir > 0:
-			new_t = minf(new_t, float(next))
-		else:
-			new_t = maxf(new_t, float(next))
-		var rides := hero.state == ALIVE and hero.ground == s.box and hero.grounded
-		var ok := _stone_node_free(s, next, rides)
-		if ok and rides:
-			var shift := s.pos_at(new_t) - s.pos()
-			ok = not _hero_blocked(hero.pos + shift, s.box)
-		if not ok:
-			s.blocked = true
-			s.stuck += dt
-			if not s.held and s.stuck > 0.2:
+		_move_pair(_pair(first.index), dt)
+
+
+## One stone, or two twins that only ever move together.
+func _move_pair(pair: Array[Stone], dt: float) -> void:
+	var s := pair[0]
+	var gap := s.goal - s.t
+	if absf(gap) < 0.0005:
+		for one in pair:
+			one.t = one.goal
+			if one.moving and not one.held:
+				one.moving = false
+				events.append(["stone_stop", one.index])
+			one.stuck = 0.0
+		return
+	var dir := 1 if gap > 0.0 else -1
+	var next := (int(floor(s.t + 0.0001)) + 1) if dir > 0 else (int(ceil(s.t - 0.0001)) - 1)
+	next = clampi(next, 0, s.path.size() - 1)
+	var new_t := s.t + dir * minf(absf(gap), STONE_SPEED * dt)
+	if dir > 0:
+		new_t = minf(new_t, float(next))
+	else:
+		new_t = maxf(new_t, float(next))
+	var ok := true
+	for one in pair:
+		var rides := hero.state == ALIVE and hero.ground == one.box and hero.grounded
+		if not _stone_node_free(one, next, rides):
+			ok = false
+		elif rides and _hero_blocked(hero.pos + one.pos_at(new_t) - one.pos(), one.box):
+			ok = false
+	if not ok:
+		s.stuck += dt
+		for one in pair:
+			one.blocked = true
+			if not one.held and s.stuck > 0.2:
 				# Cannot get there: settle on the node behind instead.
-				s.goal = floorf(s.t + 0.0001) if dir > 0 else ceilf(s.t - 0.0001)
-				s.stuck = 0.0
-			elif s.held and s.stuck > 0.05 and s.stuck - dt <= 0.05:
-				events.append(["blocked", K_STONE, s.index])
-			continue
-		s.stuck = 0.0
-		var before := s.pos()
-		s.t = new_t
-		s.moving = true
-		_place_stone_box(s)
-		s.box.delta = s.pos() - before
-		var near := int(roundf(s.t))
-		if near != s.last_node and absf(s.t - near) < 0.1:
-			s.last_node = near
-			events.append(["stone_tick", s.index])
+				one.goal = floorf(one.t + 0.0001) if dir > 0 else ceilf(one.t - 0.0001)
+		if not s.held and s.stuck > 0.2:
+			s.stuck = 0.0
+		elif s.held and s.stuck > 0.05 and s.stuck - dt <= 0.05:
+			events.append(["blocked", K_STONE, s.index])
+		return
+	s.stuck = 0.0
+	for one in pair:
+		var before := one.pos()
+		one.t = new_t
+		one.moving = true
+		_place_stone_box(one)
+		one.box.delta = one.pos() - before
+		var near := int(roundf(one.t))
+		if near != one.last_node and absf(one.t - near) < 0.1:
+			one.last_node = near
+			if one == s:
+				events.append(["stone_tick", s.index])
 
 
 func _stone_node_free(s: Stone, node: int, rides: bool) -> bool:
@@ -945,7 +1028,7 @@ func _pillar_limit(p: Pillar, want: float) -> float:
 	# Rising stops under anything that cannot be lifted.
 	var limit := want
 	for b in boxes:
-		if b == p.box or not b.active or b.kind == K_CRITTER or b.kind == K_PILLAR:
+		if b == p.box or not b.active or b.soft or b.kind == K_PILLAR:
 			continue
 		if b.lo.x < p.cell.x + 0.98 and b.hi.x > p.cell.x + 0.02 and b.lo.z < p.cell.y + 0.98 and b.hi.z > p.cell.y + 0.02:
 			if b.lo.y >= p.top - 0.01 and b.lo.y < limit:
@@ -1222,7 +1305,67 @@ func _respawn() -> void:
 	hero.ground = null
 	hero.state = ALIVE
 	hero.invuln = 1.2
+	# Coming back onto a flower must not send the fox away again at once.
+	for po in portals:
+		for i in 2:
+			if absf(spot.x - po.cells[i].x - 0.5) < 0.5 and absf(spot.z - po.cells[i].y - 0.5) < 0.5:
+				po.armed = false
 	events.append(["respawn", spot])
+
+
+## Steps through a flower: the fox has to stand in its middle, and the other end must be
+## free. Afterwards both ends rest until the fox has left the cell it came out on.
+func _use_portals() -> void:
+	var h := hero
+	for po in portals:
+		var near := -1
+		var inside := false
+		for i in 2:
+			var dx := absf(h.pos.x - po.cells[i].x - 0.5)
+			var dz := absf(h.pos.z - po.cells[i].y - 0.5)
+			if dx < 0.5 and dz < 0.5:
+				inside = true
+				if dx < 0.3 and dz < 0.3 and h.grounded and h.ground == null and absf(h.pos.y - po.y[i]) < 0.05:
+					near = i
+		if not inside:
+			po.armed = true
+			po.refused = false
+		if near < 0 or not po.armed:
+			continue
+		var out := po.cells[1 - near]
+		var spot := Vector3(out.x + 0.5, po.y[1 - near], out.y + 0.5)
+		if _hero_blocked(spot, null) or _covered(spot):
+			if not po.refused:
+				po.refused = true
+				events.append(["blocked", K_BLOCK, po.index])
+			continue
+		po.armed = false
+		warps += 1
+		events.append(["portal", h.pos, spot])
+		h.pos = spot
+		h.vel = Vector3.ZERO
+		h.ground = null
+		return
+
+
+## True while a pair of flowers would let somebody through: nothing covers either of them.
+func portal_awake(i: int) -> bool:
+	for end in 2:
+		var cell := portals[i].cells[end]
+		if _covered(Vector3(cell.x + 0.5, portals[i].y[end], cell.y + 0.5)):
+			return false
+	return true
+
+
+## True if something solid stands in the middle of a cell (low enough to step over, so
+## that it is no wall), or if the cell is under water.
+func _covered(p: Vector3) -> bool:
+	if has_water and is_basin(floori(p.x), floori(p.z)) and p.y < water_surface() - 0.22:
+		return true
+	for b in boxes:
+		if b.active and not b.soft and b.hi.y > p.y + 0.05 and b.lo.y < p.y + HERO_H and p.x > b.lo.x and p.x < b.hi.x and p.z > b.lo.z and p.z < b.hi.z:
+			return true
+	return false
 
 
 func _move_hero(dt: float, move: Vector2, jump: bool) -> void:
@@ -1262,7 +1405,12 @@ func _move_hero(dt: float, move: Vector2, jump: bool) -> void:
 		h.jump_buffer -= dt
 	h.coyote -= dt
 	if h.jump_buffer > 0.0 and (h.grounded or h.coyote > 0.0):
-		h.vel.y = JUMP_V
+		var spring := spring_at(Vector2i(floori(h.pos.x), floori(h.pos.z)))
+		if spring != null and h.ground == null and absf(h.pos.y - spring.y) < 0.3:
+			h.vel.y = SPRING_V
+			events.append(["spring", spring.index])
+		else:
+			h.vel.y = JUMP_V
 		h.grounded = false
 		h.ground = null
 		h.coyote = 0.0
@@ -1364,7 +1512,9 @@ func _move_hero(dt: float, move: Vector2, jump: bool) -> void:
 					if h.safe.size() > 10:
 						h.safe.remove_at(0)
 
-	var body := p + Vector3(0, 0.4, 0)
+	_use_portals()
+
+	var body := h.pos + Vector3(0, 0.4, 0)
 	for dw in dews:
 		if not dw.taken and dw.pos.distance_to(body) < 0.6:
 			dw.taken = true

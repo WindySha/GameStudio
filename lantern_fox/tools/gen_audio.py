@@ -1279,6 +1279,7 @@ SFX_SPEC = {
     "step_a": (0.07, 0.095, "whisper"), "step_b": (0.07, 0.095, "whisper"),
     "jump": (0.13, 0.20, "quiet"), "land": (0.11, 0.17, "quiet"),
     "poof": (0.50, 0.72, "soft"), "splash": (0.60, 0.85, "normal"),
+    "spring": (0.34, 0.46, "soft"), "portal": (0.55, 0.75, "normal"),
     # spirit hand
     "grab": (0.26, 0.38, "soft"), "release": (0.20, 0.30, "quiet"),
     "stone_tick": (0.05, 0.085, "quiet"), "stone_stop": (0.30, 0.42, "soft"),
@@ -1447,6 +1448,33 @@ def sfx_jump():
     x = harm(chirp_phase(f), [1.0, 0.2, 0.06])
     env = np.clip(t / 0.008, 0.0, 1.0) * np.exp(-np.maximum(t - 0.03, 0.0) / 0.05)
     return finish_sfx(x * env, dur, "quiet", fin=0.004, fout=0.04)
+
+
+def sfx_spring():
+    """A mushroom throws the fox up: a round, rubbery glide from D4 up an octave and a
+    half, wobbling as it goes, with a glint of A6 at the top."""
+    dur = 0.4
+    n, t, u = _tu(dur)
+    f = nf("D4") * (nf("A5") / nf("D4")) ** (np.clip(u / 0.6, 0.0, 1.0) ** 0.7)
+    f = f * (1.0 + 0.045 * np.sin(TAU * 17.0 * t) * np.exp(-t / 0.16))
+    x = harm(chirp_phase(f), [1.0, 0.28, 0.1])
+    env = np.clip(t / 0.006, 0.0, 1.0) * np.exp(-np.maximum(t - 0.05, 0.0) / 0.1)
+    c = Clip(dur)
+    c.put(0.0, x * env, 1.0)
+    c.put(0.14, ding(nf("A6"), 0.24, 0.07, bright=0.15), 0.22)
+    return finish_sfx(c.buf, dur, "soft", fin=0.004, fout=0.08)
+
+
+def sfx_portal():
+    """Through a flower: a run of glassy notes up (D5 F# A), a breath of air, and the same
+    chord an octave higher where the fox comes out."""
+    dur = 0.66
+    n, t, u = _tu(dur)
+    c = Clip(dur)
+    c.put(0.0, _shimmer(("D5", "F#5", "A5"), 0.05, 0.07, (0.7, 0.75, 0.8), False))
+    c.put(0.0, band_noise("portal", n, 900.0, 3800.0, order=2) * np.sin(np.pi * u) ** 2, 0.14)
+    c.put(0.24, _shimmer(("D6", "F#6", "A6"), 0.045, 0.1, (0.75, 0.8, 0.85), True))
+    return finish_sfx(c.buf, dur, "normal", fin=0.004, fout=0.14)
 
 
 def sfx_land():
@@ -1871,7 +1899,7 @@ def sfx_hint():
 SFX = {
     "tap": sfx_tap, "page": sfx_page, "locked": sfx_locked,
     "step_a": sfx_step_a, "step_b": sfx_step_b, "jump": sfx_jump, "land": sfx_land,
-    "poof": sfx_poof, "splash": sfx_splash,
+    "poof": sfx_poof, "splash": sfx_splash, "spring": sfx_spring, "portal": sfx_portal,
     "grab": sfx_grab, "release": sfx_release, "stone_tick": sfx_stone_tick,
     "stone_stop": sfx_stone_stop, "blocked": sfx_blocked,
     "plate_on": sfx_plate_on, "plate_off": sfx_plate_off, "gate": sfx_gate, "bridge": sfx_bridge,

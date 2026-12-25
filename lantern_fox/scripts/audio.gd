@@ -6,7 +6,7 @@ const SFX_DIR := "res://assets/audio/sfx/"
 const MUSIC_DIR := "res://assets/audio/music/"
 const SFX_NAMES: Array[String] = [
 	"tap", "page", "locked", "step_a", "step_b", "jump", "land", "poof", "splash",
-	"grab", "release", "stone_tick", "stone_stop", "blocked", "plate_on", "plate_off",
+	"spring", "portal", "grab", "release", "stone_tick", "stone_stop", "blocked", "plate_on", "plate_off",
 	"gate", "bridge", "mirror", "beam_on", "beam_off", "water", "freeze", "thaw",
 	"dew", "lantern", "win", "star", "hint", "finale",
 ]

@@ -3,9 +3,11 @@ extends Node
 ##
 ## Debug switches go after "--" on the command line, e.g.
 ##   godot --headless --path . -- --selftest --no-save
-##   --selftest [--level N] [--fast]   solve every island and let the bot play it
+##   --selftest [--level N] [--from N] [--fast] [--deadends]   solve every island and let
+##                    the bot play it; --deadends also looks for ways to get stuck
 ##   --solve N [--loose] [--nodew] [--deadends]   print one solution step by step
-##   --inputtest      made-up fingers and mouse on the real play screen
+##   --inputtest [PART]   made-up fingers and mouse on the real play screen; PART is one of
+##                    fox, view, things, panels (default: all of them, one after the other)
 ##   --level N        start on island N
 ##   --demo N         start on island N and let the bot play it on screen
 ##   --tour           (with --demo) carry on with the next island, up to the ending
