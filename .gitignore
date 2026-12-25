@@ -1,4 +1,5 @@
-# Output of ci/export.sh and ci/make_site.sh
+# Output of ci/export.sh and ci/make_site.py
 dist/
 _site/
 .DS_Store
+__pycache__/

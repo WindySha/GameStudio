@@ -1,0 +1,12 @@
+{
+	"name": "__NAME__",
+	"order": __ORDER__,
+	"age": "7 岁以上",
+	"summary": "用一句话说说这个游戏怎么玩",
+	"tags": ["7 岁以上", "点一点"],
+	"story": "在这里写两三句话，说说这个游戏的故事。",
+	"controls": "用鼠标或手指点星星。",
+	"screenshot": "docs/cover.svg",
+	"screenshot_alt": "__TITLE__的画面",
+	"button": {"color": "#5b6ee1", "hover": "#4353b8", "text": "#ffffff"}
+}

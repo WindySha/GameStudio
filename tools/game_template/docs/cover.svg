@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<rect width="1280" height="720" fill="#29336b"/>
+<polygon points="640,130 675,231 782,233 697,298 728,401 640,340 552,401 583,298 498,233 605,231" fill="#ffd34d" stroke="#ffd34d" stroke-width="14" stroke-linejoin="round"/>
+<text x="640" y="560" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="84" font-weight="700" fill="#ffffff" text-anchor="middle">__TITLE__</text>
+</svg>

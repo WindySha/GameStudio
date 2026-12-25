@@ -1,43 +1,66 @@
 name: Build
 
-# Every push to main: package every game for Android, macOS, Linux and Web (the packages
-# are attached to the run as artifacts) and publish the Web versions on GitHub Pages.
-# Pull requests and manual runs build the packages too, but do not publish.
+# A push to main: package the games that changed, for Android, macOS, Linux and Web, put the
+# packages on the releases page, and publish the website.
+# A pull request: package the games it changes, publish nothing.
+# By hand (Actions > Build > Run workflow): choose what to package; publishes on main only.
+#
+# There is no list of games here. A game is any folder with a game.json: see ci/games.py.
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      games:
+        description: 要重新打包的游戏目录，用空格分开；all 是全部；留空只打包有改动的
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+# On main a run is never cancelled halfway through publishing. A run that was skipped while
+# waiting loses nothing: the next one compares with the releases, not with the last push.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  GODOT_VERSION: 4.7.2-stable
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: 看看哪些游戏要打包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      games: ${{ steps.plan.outputs.games }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history and all tags, to compare with the releases
+
+      - name: Choose the games
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GAMES: ${{ inputs.games }}
+          # A pull request is checked out merged into its target, which is the first parent.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          ci/games.py readme --check || echo "::warning::README.md 里的游戏列表过期了，请运行 ci/games.py readme"
+          games="$(ci/games.py plan --base "$BASE" --games "$GAMES")"
+          echo "games=$games" >>"$GITHUB_OUTPUT"
+
   build:
-    name: ${{ matrix.title }}
+    name: ${{ matrix.game.title }}
+    needs: plan
+    if: needs.plan.outputs.games != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - game: mario_game
-            name: PandaAdventure
-            title: 熊猫汤圆大冒险
-          - game: riddle_castle
-            name: RiddleCastle
-            title: 谜语城堡
-          - game: lantern_fox
-            name: LanternFox
-            title: 提灯小狐
+        game: ${{ fromJSON(needs.plan.outputs.games) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -50,53 +73,70 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/godot
-          key: godot-${{ env.GODOT_VERSION }}-android-linux-macos-web
+          key: godot-${{ hashFiles('ci/godot_version') }}-android-linux-macos-web
 
       - name: Install Godot
         run: ci/install_godot.sh
 
-      - name: Export ${{ matrix.name }}
+      - name: Export
         env:
-          # Optional repository secrets: your own Android signing key (see README).
-          # Without them the APK is signed with the public debug key ci/debug.keystore.
+          FOLDER: ${{ matrix.game.folder }}
+          BUILD_NUMBER: ${{ matrix.game.build }}
+          # A pull request from a fork cannot see the signing key, so it goes without the APK.
+          PLATFORMS: ${{ github.event.pull_request.head.repo.fork && 'macos linux web' || 'android macos linux web' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: ci/export.sh "${{ matrix.game }}" "${{ matrix.name }}" dist
+        run: ci/export.sh "$FOLDER" dist
 
-      # archive: false uploads the file as it is; the artifact is named after the file.
-      - name: Upload Android package
+      - name: Upload the packages
         uses: actions/upload-artifact@v7
         with:
-          path: dist/${{ matrix.name }}-android.apk
-          archive: false
+          name: packages-${{ matrix.game.name }}
+          path: dist/
           if-no-files-found: error
+          compression-level: 0 # they are compressed already
+          retention-days: 14 # the releases page keeps them for good
 
-      - name: Upload macOS package
-        uses: actions/upload-artifact@v7
+  release:
+    name: 发布到 Releases
+    needs: [plan, build]
+    # Also when one of the games failed: the others are published all the same.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      summary: ${{ steps.publish.outputs.summary }}
+    steps:
+      - uses: actions/checkout@v7
         with:
-          path: dist/${{ matrix.name }}-macos.zip
-          archive: false
-          if-no-files-found: error
+          fetch-depth: 0 # the release notes list the commits since the last release
 
-      - name: Upload Linux package
-        uses: actions/upload-artifact@v7
+      - name: Download the packages
+        if: needs.plan.outputs.games != '[]'
+        uses: actions/download-artifact@v8
         with:
-          path: dist/${{ matrix.name }}-linux-x86_64.tar.gz
-          archive: false
-          if-no-files-found: error
+          pattern: packages-*
+          merge-multiple: true
+          path: packages
 
-      - name: Upload Web package
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.name }}-web
-          path: dist/web/${{ matrix.name }}/
-          if-no-files-found: error
+      - name: Publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.games }}
+        run: |
+          printf '%s' "$PLAN" >"$RUNNER_TEMP/plan.json"
+          ci/publish.py "$RUNNER_TEMP/plan.json" packages
 
   pages:
     name: GitHub Pages
-    needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: release
+    if: "!cancelled() && needs.release.result == 'success' && needs.release.outputs.summary != ''"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -109,14 +149,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Download the Web packages
-        uses: actions/download-artifact@v8
-        with:
-          pattern: "*-web"
-          path: web
+      # From the release, not from this run: that has the games that did not change, too.
+      - name: Download the Web version of every game
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ needs.release.outputs.summary }}
+        run: gh release download "$SUMMARY" --pattern '*-web.zip' --dir web
 
       - name: Assemble the site
-        run: ci/make_site.sh web _site
+        run: ci/make_site.py web _site
 
       - uses: actions/upload-pages-artifact@v5
         with:
