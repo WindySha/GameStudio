@@ -13,6 +13,9 @@
 # PLATFORMS="android web" limits the export to some of the four.
 # BUILD_NUMBER=12 sets the build number (default: what ci/games.py says).
 #
+# Export for Android one game at a time on one computer: Godot names its temporary file after
+# the current second, so two exports at once spoil each other's package.
+#
 # Needs Python 3 and Godot 4.7 (GODOT=/path/to/godot, default "godot") with its export
 # templates. Android also needs the Android SDK and Java 17 set in Godot's editor settings,
 # and the signing key (see ci/signing.sh); on the GitHub runner ci/install_godot.sh and the
@@ -69,6 +72,7 @@ export_preset() {
 	mkdir -p "$(dirname "$file")"
 	rm -f "${file:?}"
 	if ! run_godot 900 --export-release "$preset" "$file" >"$log" 2>&1 || [ ! -s "$file" ]; then
+		rm -f "${file:?}"
 		cat "$WORK/import.log" "$log"
 		echo "$NAME: the $preset export failed" >&2
 		exit 1
