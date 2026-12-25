@@ -84,7 +84,7 @@ wants() {
 check_signature() {
 	local apk="$1" sdk="${ANDROID_HOME:-}" tool="" expected actual
 	if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
-		tool="$(find "$sdk/build-tools" -name apksigner -type f | sort | tail -1)"
+		tool="$(find -L "$sdk/build-tools" -name apksigner -type f | sort | tail -1)"
 	fi
 	if [ -z "$tool" ]; then
 		if [ -n "${CI:-}" ]; then
