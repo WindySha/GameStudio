@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GameStudio · 给孩子做的小游戏</title>
-<meta name="description" content="三款给孩子做的原创小游戏，打开网页就能玩：熊猫汤圆大冒险（横版闯关）、谜语城堡（密室逃脱解谜）和提灯小狐（立体小岛解谜冒险）。">
-<link rel="icon" href="PandaAdventure/index.icon.png">
+<meta name="description" content="给孩子做的原创小游戏，打开网页就能玩：{{titles}}。">
+<link rel="icon" href="{{first}}/index.icon.png">
 <style>
 	:root {
 		--paper: #fbf6ea;
@@ -13,12 +13,6 @@
 		--ink: #2b2540;
 		--soft: #6a6480;
 		--line: #e6dcc6;
-		--green: #35b46a;
-		--green-dark: #23874c;
-		--gold: #ffc93c;
-		--gold-dark: #d99a0b;
-		--teal: #2fa8b8;
-		--teal-dark: #1f8493;
 	}
 	* { box-sizing: border-box; }
 	body {
@@ -58,19 +52,16 @@
 		border-radius: 16px;
 		font-size: 22px;
 		font-weight: 700;
-		color: var(--ink);
+		background: var(--button);
+		color: var(--button-text);
 		text-decoration: none;
 		box-shadow: 0 5px 0 var(--ink);
 	}
 	.body p:last-of-type { margin-bottom: 22px; }
 	.play:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
 	.play:focus-visible { outline: 4px solid #5b8def; outline-offset: 3px; }
-	.panda .play { background: var(--green); color: #fff; }
-	.panda .play:hover { background: var(--green-dark); }
-	.riddle .play { background: var(--gold); }
-	.riddle .play:hover { background: var(--gold-dark); }
-	.lantern .play { background: var(--teal); color: #fff; }
-	.lantern .play:hover { background: var(--teal-dark); }
+	.play:hover { background: var(--button-hover); }
+	.get { margin-top: 18px; text-align: center; color: var(--soft); font-size: 15px; }
 	.notes { margin: 40px auto 0; max-width: 760px; padding: 0 4px; color: var(--soft); font-size: 15.5px; }
 	.notes li { margin: 4px 0; }
 	footer { margin-top: 30px; text-align: center; color: var(--soft); font-size: 15px; }
@@ -90,46 +81,33 @@
 	</header>
 
 	<div class="games">
-		<article class="game panda">
-			<img src="img/panda.png" width="1280" height="720" alt="熊猫汤圆大冒险的主菜单：小熊猫站在草地上">
+<!-- card -->
+		<article class="game" style="--button: {{color}}; --button-hover: {{hover}}; --button-text: {{text}}">
+			<img src="{{picture}}" width="1280" height="720" alt="{{screenshot_alt}}">
 			<div class="body">
-				<h2>熊猫汤圆大冒险</h2>
-				<ul class="tags"><li>7 岁左右</li><li>横版闯关</li><li>20 个世界 · 100 关</li></ul>
-				<p>天上的星星掉到了地上。小熊猫"汤圆"要穿过草原、海滩、沙漠、海底、火山，打败每个世界的大王，把星星找回来。</p>
-				<p>键盘：方向键移动，空格跳。手机和平板：点屏幕上的按钮。</p>
-				<a class="play" href="PandaAdventure/">开始玩</a>
+				<h2>{{title}}</h2>
+				<ul class="tags"><!-- tags --></ul>
+				<p>{{story}}</p>
+				<p>{{controls}}</p>
+				<a class="play" href="{{name}}/">开始玩</a>
+				<div class="get">
+					{{version}} 版安装包：
+					<a href="https://github.com/{{repository}}/releases/latest/download/{{android}}">Android</a> ·
+					<a href="https://github.com/{{repository}}/releases/latest/download/{{macos}}">Mac</a> ·
+					<a href="https://github.com/{{repository}}/releases/latest/download/{{linux}}">Linux</a>
+				</div>
 			</div>
 		</article>
-
-		<article class="game riddle">
-			<img src="img/riddle.png" width="1280" height="720" alt="谜语城堡的标题画面：月夜里的城堡和机器猫头鹰">
-			<div class="body">
-				<h2>谜语城堡</h2>
-				<ul class="tags"><li>8 岁到大人</li><li>密室逃脱</li><li>30 间密室 · 五章 · 39 种谜题</li></ul>
-				<p>奇思教授把自己锁在了城堡最里面。小侦探要在机器猫头鹰"咕咕"的陪伴下找线索、解机关，一间一间闯过去。救出教授以后，还有四章越来越难的密室，最后一章是给大人准备的。</p>
-				<p>全部用鼠标或手指点。卡住了可以点小灯泡要提示。</p>
-				<a class="play" href="RiddleCastle/">开始玩</a>
-			</div>
-		</article>
-
-		<article class="game lantern">
-			<img src="img/lantern.png" width="1280" height="720" alt="提灯小狐的标题画面：云海上的小岛，小狐站在亮着的星灯旁边">
-			<div class="body">
-				<h2>提灯小狐</h2>
-				<ul class="tags"><li>10 到 15 岁</li><li>立体小岛解谜冒险</li><li>20 盏星灯 · 四章</li></ul>
-				<p>大风吹灭了云海上的星灯。小狐"栗子"提着灯在小岛上走路、跳跃，你是住在灯里的萤灵，伸手挪动发光的浮石、转桥和镜子。一个走路，一个帮忙，把二十盏星灯点亮。</p>
-				<p>键盘走路、鼠标拖机关；手机和平板：左手摇杆，右手直接拖。在空白处拖一拖，小岛可以转着看。也支持手柄。</p>
-				<a class="play" href="LanternFox/">开始玩</a>
-			</div>
-		</article>
+<!-- card end -->
 	</div>
 
 	<ul class="notes">
 		<li>第一次打开要下载十几兆的游戏文件，请等进度条走完。</li>
 		<li>手机和平板请把屏幕横过来玩。</li>
 		<li>进度保存在这台设备的浏览器里，换一台设备要重新开始。</li>
-		<li>想装到 Android 手机、Mac 或 Linux 电脑上玩，安装包和源码都在
-			<a href="https://github.com/WindySha/GameStudio">GitHub 仓库</a>里。</li>
+		<li>所有游戏的最新安装包和安装方法都在
+			<a href="https://github.com/{{repository}}/releases/latest">下载页</a>，源码在
+			<a href="https://github.com/{{repository}}">GitHub 仓库</a>里。</li>
 	</ul>
 
 	<footer>用 <a href="https://godotengine.org/">Godot</a> 制作</footer>

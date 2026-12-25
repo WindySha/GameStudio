@@ -2,17 +2,16 @@
 # Sets up a Linux CI runner for ci/export.sh:
 #   - downloads Godot and the export templates this repository uses (checksums verified),
 #     into $GODOT_DIR (default ~/godot) so the folder can be cached between runs;
-#   - writes Godot's editor settings: where the Android SDK and Java are, and which
-#     debug keystore to use.
+#   - writes Godot's editor settings: where the Android SDK and Java are.
 #
-#   GODOT_VERSION=4.7.2-stable ci/install_godot.sh
+# The Godot version is the one in ci/godot_version.
 #
 # Expects ANDROID_HOME and JAVA_HOME (Java 17) to be set, as they are on GitHub's runners
 # after actions/setup-java.
 set -euo pipefail
 
-VERSION="${GODOT_VERSION:?set GODOT_VERSION, for example 4.7.2-stable}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="$(tr -d '[:space:]' <"$ROOT/ci/godot_version")"
 DIR="${GODOT_DIR:-$HOME/godot}"
 URL="https://github.com/godotengine/godot/releases/download/$VERSION"
 # Only the templates for Android, Linux x86_64, macOS and Web without threads.
@@ -49,6 +48,13 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates"
 mkdir -p "$data"
 ln -sfn "$DIR/templates" "$data/$(cat "$DIR/templates/version.txt")"
 
+# Godot refuses to export for Android unless some debug key exists. This one is made up on
+# the spot and signs nothing: the packages are signed with the key from ci/signing.sh.
+unused_key="$(mktemp -d)/unused.keystore"
+"${JAVA_HOME:?JAVA_HOME is not set}/bin/keytool" -genkeypair -keystore "$unused_key" \
+	-storepass android -keypass android -alias androiddebugkey -dname "CN=unused" \
+	-keyalg RSA -validity 30
+
 # Editor settings are per minor version: editor_settings-4.7.tres.
 config="${XDG_CONFIG_HOME:-$HOME/.config}/godot"
 minor="$(echo "${VERSION%%-*}" | cut -d. -f1,2)"
@@ -58,8 +64,8 @@ cat >"$config/editor_settings-$minor.tres" <<EOF
 
 [resource]
 export/android/android_sdk_path = "${ANDROID_HOME:?ANDROID_HOME is not set}"
-export/android/java_sdk_path = "${JAVA_HOME:?JAVA_HOME is not set}"
-export/android/debug_keystore = "$ROOT/ci/debug.keystore"
+export/android/java_sdk_path = "$JAVA_HOME"
+export/android/debug_keystore = "$unused_key"
 export/android/debug_keystore_user = "androiddebugkey"
 export/android/debug_keystore_pass = "android"
 EOF

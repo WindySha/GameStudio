@@ -85,7 +85,7 @@
 
 ## 安装
 
-Android、Mac、Linux 的安装包由 GitHub Actions 自动打出来，下载方法见[仓库首页](../README.md#下载安装包)。在自己电脑上打包以后（见下面"重新打包"）：
+Android、Mac、Linux 的安装包在 [Releases](https://github.com/WindySha/GameStudio/releases/latest)，安装方法见[仓库首页](../README.md#下载安装包)。在自己电脑上打包以后（见下面"重新打包"）：
 
 ```
 adb install -r build/android/LanternFox.apk
@@ -102,7 +102,9 @@ tools/export_android.sh            # 生成 build/android/LanternFox.apk
 tools/export_android.sh --debug    # 调试包：可以往手机里写带调试开关的存档（见下）
 ```
 
-Android、macOS、Linux、Web 四个平台一起打，用仓库根目录的 `ci/export.sh lantern_fox LanternFox dist`（GitHub Actions 用的就是它）。
+APK 的签名密钥在 `~/.gamestudio/`，没有它就不能打 Android 包，见[仓库首页](../README.md#android-签名)。
+
+Android、macOS、Linux、Web 四个平台一起打，用仓库根目录的 `ci/export.sh lantern_fox dist`（GitHub Actions 用的就是它）。
 
 重新生成声音和图标（都是确定性的，重跑得到一模一样的文件）：
 

@@ -123,7 +123,7 @@
 
 ### 直接玩
 
-最省事的是在线玩（上面的链接）。Android、Mac、Linux 的安装包由 GitHub Actions 自动打出来，下载方法见[仓库首页](../README.md#下载安装包)。
+最省事的是在线玩（上面的链接）。Android、Mac、Linux 的安装包在 [Releases](https://github.com/WindySha/GameStudio/releases/latest)，安装方法见[仓库首页](../README.md#下载安装包)。
 
 在自己电脑上打包以后（见下面"重新打包"），`build/` 里是：
 
@@ -133,7 +133,7 @@
 | 网页 | `build/web/` | 运行 `./tools/serve_web.sh`，然后浏览器打开 <http://localhost:8060>。同一 Wi-Fi 下的手机、平板也可以用 `http://电脑IP:8060` 打开。想放到网上，把 `build/web/` 整个目录传到任意静态网站托管即可。 |
 | Android | `build/android/PandaAdventure.apk` | 手机连上电脑后 `adb install -r build/android/PandaAdventure.apk`；或者把 apk 文件发到手机上点开安装（需要允许"安装未知来源应用"）。支持 Android 7.0 及以上。 |
 
-> APK 是用本机的调试密钥签名的，自己装着玩没问题，但不能上架应用商店。上架需要用自己的密钥重新导出（见下面"重新打包"）。
+> APK 用所有游戏共用的正式密钥签名，和 Releases 里的包可以互相覆盖安装，见[仓库首页](../README.md#android-签名)。
 
 ### 在 Godot 编辑器里打开
 
@@ -146,8 +146,8 @@
 ```
 
 会重新生成上面三个平台的文件，需要 Godot 4.7 并安装了导出模板；Android 还需要 Android SDK 和 Java 17（在 Godot 的编辑器设置里配置）。
-连 Linux 版一起打，用仓库根目录的 `ci/export.sh mario_game PandaAdventure dist`（GitHub Actions 用的就是它）。
-用自己的密钥给 APK 签名：运行前设置 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER`、`GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` 三个环境变量。
+连 Linux 版一起打，用仓库根目录的 `ci/export.sh mario_game dist`（GitHub Actions 用的就是它）。
+APK 的签名密钥在 `~/.gamestudio/`，没有它就不能打 Android 包，见[仓库首页](../README.md#android-签名)。
 
 ## 想自己改一改
 

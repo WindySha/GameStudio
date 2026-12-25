@@ -98,7 +98,7 @@
 
 ## 安装
 
-Android、Mac、Linux 的安装包由 GitHub Actions 自动打出来，下载方法见[仓库首页](../README.md#下载安装包)。在自己电脑上打包以后（见下面"重新打包"）：
+Android、Mac、Linux 的安装包在 [Releases](https://github.com/WindySha/GameStudio/releases/latest)，安装方法见[仓库首页](../README.md#下载安装包)。在自己电脑上打包以后（见下面"重新打包"）：
 
 ```
 adb install -r build/android/RiddleCastle.apk
@@ -114,10 +114,9 @@ adb install -r build/android/RiddleCastle.apk
 tools/export_android.sh        # 生成 build/android/RiddleCastle.apk
 ```
 
-默认用 Godot 本机的调试密钥签名，装到自己的设备上没有问题；要上架应用商店，先设置
-`GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD` 三个环境变量再运行脚本。
+APK 的签名密钥在 `~/.gamestudio/`，没有它就不能打 Android 包，见[仓库首页](../README.md#android-签名)。
 
-Android、macOS、Linux、Web 四个平台一起打，用仓库根目录的 `ci/export.sh riddle_castle RiddleCastle dist`（GitHub Actions 用的就是它）。
+Android、macOS、Linux、Web 四个平台一起打，用仓库根目录的 `ci/export.sh riddle_castle dist`（GitHub Actions 用的就是它）。
 
 ## 检查
 
