@@ -13,6 +13,8 @@
 | <img src="mario_game/docs/shot_menu.png" width="240" alt="熊猫汤圆大冒险"> | **[熊猫汤圆大冒险](mario_game/)**<br>7 岁左右 | 横版闯关：跑、跳、踩怪、收集，20 个世界 100 关，还有飞行关、快跑关、星星商店和机器人帮手 | [在线玩](https://windysha.github.io/GameStudio/PandaAdventure/)<br>[Android](https://github.com/WindySha/GameStudio/releases/latest/download/PandaAdventure-android.apk)<br>[Mac](https://github.com/WindySha/GameStudio/releases/latest/download/PandaAdventure-macos.zip)<br>[Linux](https://github.com/WindySha/GameStudio/releases/latest/download/PandaAdventure-linux-x86_64.tar.gz) |
 | <img src="riddle_castle/docs/shot_title.png" width="240" alt="谜语城堡"> | **[谜语城堡](riddle_castle/)**<br>8 岁到大人（五章，越往后越难） | 密室逃脱解谜：找线索、解机关，30 间密室分五章，39 种谜题 | [在线玩](https://windysha.github.io/GameStudio/RiddleCastle/)<br>[Android](https://github.com/WindySha/GameStudio/releases/latest/download/RiddleCastle-android.apk)<br>[Mac](https://github.com/WindySha/GameStudio/releases/latest/download/RiddleCastle-macos.zip)<br>[Linux](https://github.com/WindySha/GameStudio/releases/latest/download/RiddleCastle-linux-x86_64.tar.gz) |
 | <img src="lantern_fox/docs/shot_title.png" width="240" alt="提灯小狐"> | **[提灯小狐](lantern_fox/)**<br>10 到 15 岁 | 立体小岛解谜冒险：一边操纵小狐走路跳跃，一边亲手拖浮石、转桥、摆镜子，60 盏星灯分十二章 | [在线玩](https://windysha.github.io/GameStudio/LanternFox/)<br>[Android](https://github.com/WindySha/GameStudio/releases/latest/download/LanternFox-android.apk)<br>[Mac](https://github.com/WindySha/GameStudio/releases/latest/download/LanternFox-macos.zip)<br>[Linux](https://github.com/WindySha/GameStudio/releases/latest/download/LanternFox-linux-x86_64.tar.gz) |
+| <img src="dot_spot/docs/shot_title.png" width="240" alt="点点找不同"> | **[点点找不同](dot_spot/)**<br>4 到 7 岁 | 给小小孩的找不同：两幅画并排，点出不一样的地方；15 幅童话绘本一样的画，没有倒计时，点错不扣分 | [在线玩](https://windysha.github.io/GameStudio/DotSpot/)<br>[Android](https://github.com/WindySha/GameStudio/releases/latest/download/DotSpot-android.apk)<br>[Mac](https://github.com/WindySha/GameStudio/releases/latest/download/DotSpot-macos.zip)<br>[Linux](https://github.com/WindySha/GameStudio/releases/latest/download/DotSpot-linux-x86_64.tar.gz) |
+| <img src="bubble_whale/docs/shot_title.png" width="240" alt="泡泡小鲸"> | **[泡泡小鲸](bubble_whale/)**<br>4 到 10 岁 | 小鲸噗噗吹泡泡：拖一拖瞄准，打墙壁会反弹，三个一样的碰在一起就消掉。有不会输的小小冒险，也有和海洋朋友比一比的泡泡对战 | [在线玩](https://windysha.github.io/GameStudio/BubbleWhale/)<br>[Android](https://github.com/WindySha/GameStudio/releases/latest/download/BubbleWhale-android.apk)<br>[Mac](https://github.com/WindySha/GameStudio/releases/latest/download/BubbleWhale-macos.zip)<br>[Linux](https://github.com/WindySha/GameStudio/releases/latest/download/BubbleWhale-linux-x86_64.tar.gz) |
 
 <!-- games:end -->
 
@@ -108,6 +110,8 @@ ci/make_site.py dist _site                            # 用 dist 里的 Web 版�
 mario_game/          熊猫汤圆大冒险（Godot 工程，说明见里面的 README）
 riddle_castle/       谜语城堡（同上）
 lantern_fox/         提灯小狐（同上）
+dot_spot/            点点找不同（同上）
+bubble_whale/        泡泡小鲸（同上）
   game.json          每款游戏都有：包名、介绍、截图、按钮颜色
 site/                网站首页的模板
 tools/new_game.py    新建一款游戏
